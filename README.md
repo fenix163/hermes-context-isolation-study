@@ -1,42 +1,54 @@
 # Context Isolation in Multi-Agent LLM Systems
 
-## A Comparative Study of Terminal User Interface Sessions versus Kanban Orchestrator Subagents
+## A Comparative Study of Terminal User Interface Sessions, Kanban Orchestrators, and Self-Tuned Decomposition
 
-**Author:** David Scott (NovaFuse Inc., Ottawa, Canada)
+**Author:** David Scott (NovaFuse Inc., Ottawa, Canada)  
+**Repository:** https://github.com/fenix163/hermes-context-isolation-study
 
 ## Overview
 
-This repository contains the LaTeX source, compiled PDF, and supplementary
-materials for a research paper comparing two execution paradigms in the Hermes
-Agent framework:
+This repository contains the LaTeX source, compiled PDF, experimental data, and
+scoring tools for a research paper comparing three execution paradigms in the
+Hermes Agent framework:
 
 1. **TUI Session Execution** — Single-session terminal interface where all task
    steps share one context window
-2. **Kanban Orchestrator Execution** — Multi-agent decomposition where an
-   orchestrator distributes subtasks to isolated worker subagents
+2. **Vanilla Kanban Orchestrator** — Multi-agent decomposition with generic
+   task descriptions and no explicit interface contracts
+3. **Self-Tuned Kanban (STK)** — Multi-agent decomposition with explicit
+   interface contracts specifying exact function signatures between workers
 
 The paper introduces the **Context Isolation Rubric (CIR)**, a quantitative
-framework for measuring the impact of context isolation on agent task quality.
+framework for measuring the impact of context isolation on agent task quality
+across five dimensions.
 
-## Paper Structure
+## Key Results (23 experimental runs)
+
+| Challenge | TUI Mean CIS | Kanban Mean CIS | STK Mean CIS |
+|-----------|-------------|-----------------|--------------|
+| C1: Code Refactoring   | 8.87 ± 0.86 | 7.09 ± 1.84 | 5.35 |
+| C2: Research Synthesis | 8.40 ± 0.00 | 8.40 | 8.40 |
+| C3: Bug Diagnosis      | 8.52 ± 0.15 | 8.60 | 8.60 |
+
+**Key finding:** The hypothesis that context isolation through subagent
+decomposition uniformly improves task quality is **not supported** by the data.
+TUI outperforms vanilla Kanban on tightly-coupled multi-file tasks. STK prevents
+catastrophic integration failures but does not fully eliminate integration
+mismatches. The optimal paradigm depends on task structure.
+
+## Repository Structure
 
 ```
-main.tex              Full LaTeX source
+main.tex              Full LaTeX source (1005 lines)
 references.bib        Bibliography (14 references)
-main.pdf              Compiled PDF (15 pages)
+main.pdf              Compiled PDF (18 pages)
 compile.sh            Build script
 README.md             This file
 arxiv-checklist.md    arXiv submission checklist
+score_run.py          Automated CIR scoring script
+run_experiments.py    Experiment runner
+experiments/          Raw data for all 23 runs (scores.json each)
 ```
-
-## Key Results
-
-| Metric | TUI | Kanban | Improvement |
-|--------|-----|--------|-------------|
-| Composite Isolation Score | 5.80 | 7.37 | +27% |
-| Error Propagation Events | 3.3 | 0.8 | -76% |
-| Total Tokens Consumed | 61,000 | 42,500 | -30% |
-| Task Completion Time | 14.7 min | 11.8 min | -20% |
 
 ## Building the PDF
 
@@ -45,6 +57,12 @@ arxiv-checklist.md    arXiv submission checklist
 ```
 
 Requires: TeX Live 2026 (pdflatex, bibtex)
+
+## Reproducibility
+
+All 23 experimental runs include raw scores.json files with complete CIR
+scores, test counts, and metadata. Challenge task prompts are included in
+Appendix A of the paper.
 
 ## arXiv Submission
 
@@ -56,16 +74,11 @@ the submission checklist.
 - **Primary:** cs.AI (Artificial Intelligence)
 - **Secondary:** cs.CL (Computation and Language), cs.LG (Machine Learning)
 
-## Reproducibility
-
-All challenge task prompts are included in Appendix A of the paper. The
-Hermes Agent configuration files for both TUI and Kanban profiles are
-documented in the methodology section.
-
 ## License
 
 MIT License. Copyright 2026 David Scott / NovaFuse Inc.
 
 ## Contact
 
-David Scott --- info@novafuse.ca --- NovaFuse Inc., Ottawa, Canada
+David Scott — info@novafuse.ca — NovaFuse Inc., Ottawa, Canada  
+Website: https://novafuse.ca
