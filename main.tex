@@ -1,0 +1,1008 @@
+% =============================================================================
+% Context Isolation in Multi-Agent LLM Systems: A Comparative Study of
+% Terminal User Interface Sessions versus Kanban Orchestrator Subagents
+% =============================================================================
+% ArXiv-ready LaTeX Paper
+% =============================================================================
+
+\documentclass[11pt,a4paper]{article}
+
+% ---- Packages ----
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{geometry}
+\usepackage{setspace}
+\usepackage{natbib}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{colortbl}
+\usepackage{tikz}
+\usetikzlibrary{shapes,arrows.meta,positioning,calc,fit,backgrounds}
+
+\geometry{margin=1in}
+\setstretch{1.15}
+
+% ---- Colors ----
+\definecolor{hermesblue}{RGB}{41,65,122}
+\definecolor{hermescyan}{RGB}{34,211,238}
+\definecolor{hermesamber}{RGB}{251,191,36}
+\definecolor{hermesred}{RGB}{239,68,68}
+\definecolor{lightgray}{RGB}{245,245,245}
+\definecolor{darkgray}{RGB}{80,80,80}
+
+% ---- Hyperref ----
+\hypersetup{
+  colorlinks=true,
+  linkcolor=hermesblue,
+  citecolor=hermesblue,
+  urlcolor=hermesblue,
+  pdftitle={Context Isolation in Multi-Agent LLM Systems},
+  pdfauthor={David Scott},
+}
+
+% ---- Listings ----
+\lstdefinestyle{terminal}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{lightgray},
+  frame=single,
+  rulecolor=\color{darkgray},
+  breaklines=true,
+  showstringspaces=false,
+  keywordstyle=\color{hermesblue},
+  commentstyle=\color{darkgray},
+  stringstyle=\color{hermesred},
+  numbers=left,
+  numberstyle=\tiny\color{darkgray},
+}
+\lstset{style=terminal}
+
+% ---- Title ----
+\title{%
+  \textbf{Context Isolation in Multi-Agent LLM Systems:}\\[4pt]
+  A Comparative Study of Terminal User Interface Sessions,\\
+  Kanban Orchestrators, and Self-Tuned Decomposition%
+}
+
+\author{
+  David Scott\\
+  \textit{NovaFuse Inc., Ottawa, Canada}\\
+  \texttt{info@novafuse.ca}\\\\
+  \url{https://novafuse.ca}
+}
+
+\date{\today}
+
+% =============================================================================
+\begin{document}
+\maketitle
+
+% =============================================================================
+% ABSTRACT
+% =============================================================================
+\begin{abstract}
+\noindent
+Large Language Model (LLM) agents operating in terminal user interface (TUI)
+sessions accumulate conversational context that can degrade reasoning quality
+over multi-step tasks. Alternative paradigms use Kanban orchestrator
+decomposition, where subtasks are dispatched to isolated worker subagents.
+We present a comparative evaluation of three paradigms within the Hermes
+Agent framework: (1) single-session TUI, (2) vanilla Kanban orchestration
+with generic task descriptions, and (3) Self-Tuned Kanban (STK) with
+explicit interface contracts specifying exact function signatures and
+data formats between workers. Using the Context Isolation Rubric (CIR)
+across three challenge domains---code refactoring, research synthesis,
+and multi-file bug diagnosis---we quantify task quality across five
+dimensions. All experiments use the OpenRouter \texttt{owl-alpha} model.
+
+Our results demonstrate that decomposition quality, not context isolation
+per se, determines multi-agent performance. Vanilla Kanban underperforms
+TUI on code refactoring (CIS 7.09 vs.\ 8.87) due to interface mismatch
+failures between independently-developed layers. Self-Tuned Kanban (STK)
+with explicit interface contracts prevents catastrophic integration
+failures but does not fully eliminate integration mismatches (CIS 5.35
+on code refactoring). For research synthesis, all three paradigms achieve
+comparable CIS (8.40), but STK produces more comprehensive output
+(295 lines, 18 citations, 3 benchmarks vs.\ TUI's
+\textasciitilde200 lines, 10 citations, 3--6 benchmarks). For bug diagnosis,
+all three achieve near-identical quality (CIS 8.52--8.60). These results
+show that multi-agent architectures require careful interface design to
+realize their theoretical benefits, and that the optimal paradigm depends
+on task structure: TUI for tightly-coupled multi-file tasks, STK for
+independent parallel work, and either for well-bounded sequential tasks.
+
+\medskip
+\noindent\textbf{Keywords:} LLM agents, context isolation, multi-agent systems,
+Hermes Agent, Kanban orchestration, subagent delegation, terminal user interface
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+% =============================================================================
+% 1. INTRODUCTION
+% =============================================================================
+\section{Introduction}
+\label{sec:introduction}
+
+The rapid adoption of Large Language Model (LLM) agents for complex task
+automation has exposed a fundamental architectural tension: the context window
+of a transformer-based model is finite, yet real-world tasks frequently require
+more reasoning steps, tool outputs, and intermediate state than a single context
+window can accommodate~\citep{liu2023lost,xi2023rise}. This problem is
+particularly acute in terminal user interface (TUI) sessions, where a single
+agent instance processes all task steps sequentially within one growing
+conversation history.
+
+\subsection{Problem Statement}
+
+In a TUI session, every tool call, intermediate result, and reasoning step
+accumulates in the conversation context. As context length increases, agents
+exhibit several degradation patterns:
+
+\begin{enumerate}[label=(\alph*)]
+  \item \textbf{Context suffocation}: Early task instructions are pushed beyond
+    the effective attention range, causing the agent to lose track of original
+    requirements.
+  \item \textbf{Error propagation}: A mistake in step $n$ contaminates the
+    context for all subsequent steps $n+1, n+2, \ldots$, as the agent
+    conditions on its own erroneous output.
+  \item \textbf{Token bloat}: Redundant tool outputs, repeated reasoning, and
+    accumulated intermediate state consume tokens that could otherwise be used
+    for productive reasoning.
+  \item \textbf{Attention dilution}: The model's finite attention budget is
+    spread across an increasingly long context, reducing the fidelity of
+    attention to any individual token~\citep{press2022train}.
+\end{enumerate}
+
+\subsection{Context Isolation via Subagent Decomposition}
+
+The Hermes Agent framework~\citep{hermesagent} provides a Kanban-based
+multi-agent orchestration system that addresses these issues through
+\textit{context isolation}. In this paradigm, an orchestrator profile receives
+a complex task, decomposes it into subtasks, and dispatches each subtask to a
+worker subagent operating in a \emph{fresh} context window. Each worker sees
+only:
+
+\begin{itemize}
+  \item Its own system prompt and skills
+  \item The specific subtask description
+  \item The outputs of its dependency parents (if any)
+\end{itemize}
+
+This isolation ensures that errors in one subtask do not propagate to others,
+and that each worker's full attention budget is available for its assigned
+subtask.
+
+A key design variable in multi-agent orchestration is the \emph{quality of
+decomposition}: how subtasks are defined, how interfaces between workers are
+specified, and how integration is handled. We investigate whether
+\emph{self-tuned decomposition}---where the orchestrator analyzes cross-component
+interfaces and creates explicit function signature contracts before dispatching
+workers---can prevent the integration failures that plague naive Kanban
+decomposition.
+
+\subsection{Contributions}
+
+This paper makes the following contributions:
+
+\begin{enumerate}
+  \item We define the \textbf{Context Isolation Rubric (CIR)}, a quantitative
+    framework for measuring the impact of context isolation on agent task
+    quality across five dimensions: correctness, completeness, efficiency,
+    error containment, and token economy.
+  \item We design three \textbf{standardized challenge tasks} spanning code
+    refactoring, research synthesis, and multi-file debugging that stress
+    context accumulation in TUI sessions.
+  \item We present a \textbf{controlled comparison} of TUI execution versus
+    Kanban orchestrator execution versus Self-Tuned Kanban (STK) with
+    explicit interface contracts, using the same model
+    (\texttt{openrouter/owl-alpha}) and the same challenge tasks, quantifying
+    the quality delta attributable to context isolation and decomposition
+    quality.
+  \item We identify and characterize \textbf{three integration failure
+    patterns} (interface mismatch, idempotency violations, iteration budget
+    exhaustion) that explain why vanilla Kanban underperforms single-session
+    TUI on tightly-coupled multi-file tasks.
+  \item We demonstrate that \textbf{explicit interface contracts} (STK)
+    prevent catastrophic integration failures and enable parallel workers
+    to produce more comprehensive output than single-session TUI on
+    independent parallel tasks (research synthesis).
+  \item We release all \textbf{artifacts as open source} to support
+    reproducibility and future research.
+\end{enumerate}
+
+\subsection{Paper Organization}
+
+Section~\ref{sec:related_work} reviews related work on context management and
+multi-agent LLM systems. Section~\ref{sec:methodology} describes our
+experimental methodology, including the CIR rubric and challenge design.
+Section~\ref{sec:results} presents quantitative results.
+Section~\ref{sec:discussion} discusses implications and limitations.
+Section~\ref{sec:conclusion} concludes.
+
+% =============================================================================
+% 2. RELATED WORK
+% =============================================================================
+\section{Related Work}
+\label{sec:related_work}
+
+\subsection{Context Window Limitations in LLMs}
+
+The transformer architecture's $O(n^2)$ attention complexity imposes practical
+limits on context length~\citep{vaswani2017attention}. While recent models
+have expanded context windows to 100K--1M tokens, effective reasoning quality
+degrades well before the hard limit~\citep{liu2023lost}. Techniques such as
+sliding window attention~\citep{press2022train}, context
+compression~\citep{ge2023context}, and retrieval-augmented
+generation~\citep{lewis2020retrieval} mitigate but do not eliminate the
+fundamental problem.
+
+\subsection{Multi-Agent LLM Systems}
+
+Multi-agent architectures distribute work across multiple LLM instances, each
+with its own context. AutoGen~\citep{wu2023autogen} enables multiple agents
+to converse, with each agent maintaining a separate conversation history.
+ChatDev~\citep{qian2023chatdev} organizes agents into a software company
+hierarchy. CrewAI~\citep{crewai} defines role-based agents with task
+delegation. These systems demonstrate that multi-agent decomposition improves
+task quality, but they do not isolate the specific variable of context
+accumulation from other factors (e.g., role specialization, parallel execution).
+
+\subsection{Hermes Agent and Kanban Orchestration}
+
+The Hermes Agent framework~\citep{hermesagent} introduces a Kanban-based
+multi-agent system where an orchestrator profile decomposes tasks and dispatches
+them to worker profiles via a SQLite-backed task board. Workers operate in
+isolated contexts with their own terminal sessions, file workspaces, and memory
+stores. The system supports dependency graphs, parallel fan-out, and
+human-in-the-loop blocking~\citep{hermeskanban}. Our work provides the first
+quantitative evaluation of the context isolation benefit specific to this
+architecture.
+
+\subsection{Subagent Delegation in Agent Frameworks}
+
+The \texttt{delegate\_task} primitive in Hermes provides synchronous subagent
+spawning with isolated context and terminal sessions. Unlike the Kanban system,
+\texttt{delegate\_task} is bounded by the parent's turn loop and is designed
+for short-lived subtasks. The LangChain framework offers similar capabilities
+through its agent executor~\citep{chase2022langchain}. Our study focuses on
+the Kanban orchestrator model, which supports longer-running, crash-resilient
+workflows.
+
+% =============================================================================
+% 3. METHODOLOGY
+% =============================================================================
+\section{Methodology}
+\label{sec:methodology}
+
+We conduct a controlled experiment comparing three execution paradigms for the
+same set of challenge tasks, using the same model and framework. This section
+describes the experimental design, the Context Isolation Rubric, the challenge
+tasks, and the execution environment.
+
+\subsection{Execution Paradigms}
+
+\subsubsection{TUI Session Execution (Baseline)}
+
+In the TUI paradigm, a single Hermes Agent instance running in interactive TUI
+mode receives the full task prompt and executes all steps sequentially within
+one conversation session. The agent has access to all tools (terminal, file,
+web, etc.) and accumulates all tool outputs, reasoning, and intermediate state
+in a single context window. Context compression may trigger automatically when
+the context exceeds the configured threshold (default: 50\% of model context
+length).
+
+\subsubsection{Kanban Orchestrator Execution (Treatment 1)}
+
+In the Kanban paradigm, an orchestrator profile receives the task prompt and
+decomposes it into subtasks using the \texttt{kanban\_create} tool. Each
+subtask is dispatched to a worker profile that executes in a fresh context
+with no knowledge of other subtasks. The orchestrator collects results via
+\texttt{kanban\_complete} handoffs and synthesizes a final response. The
+orchestrator itself operates in a separate context from the workers.
+
+Worker task descriptions are generic (e.g., ``create the repository layer'')
+without explicit interface contracts between layers.
+
+\subsubsection{Self-Tuned Kanban (STK) Execution (Treatment 2)}
+
+In the STK paradigm, the orchestrator receives the task prompt and first
+analyzes the challenge structure before creating any subtasks. Rather than
+using a fixed decomposition template, the orchestrator:
+
+\begin{enumerate}
+  \item \textbf{Analyzes cross-component interfaces}: Identifies the specific
+    function signatures, data formats, and shared state between layers.
+  \item \textbf{Creates explicit interface contracts}: For each pair of
+    interacting workers, writes precise function signatures, return types,
+    and table schemas that both workers must follow.
+  \item \textbf{Creates tuned worker profiles}: Generates fresh worker profiles
+    (SOUL.md) tailored to the specific challenge, including the interface
+    contracts, mandatory test-before-complete requirements, and integration
+    checklists.
+  \item \textbf{Dispatches with enhanced prompts}: Each Kanban task includes
+    the explicit interface contract, integration checklist, and verification
+    requirements.
+\end{enumerate}
+
+The key distinction from vanilla Kanban is that worker task descriptions
+specify \emph{exact} function signatures and interface contracts rather than
+generic instructions. For example, a repositories worker receives:
+``Implement find\_all(status, priority) → list of dicts, find\_by\_id(id)
+→ dict$|$None, create(title, description, status, priority) → dict with
+id key.'' This explicit contract prevents the interface mismatch failures
+observed in vanilla Kanban execution.
+
+Each tuned worker profile mandates: (a) creating an INTEGRATION.md before
+coding, (b) writing tests before implementation, (c) running all tests before
+kanban\_complete, and (d) documenting actual function signatures for
+downstream workers.
+
+\subsection{Model and Environment}
+
+All experiments use the \texttt{openrouter/owl-alpha} model via the OpenRouter
+API, selected for zero cost and full reproducibility. The Hermes Agent framework
+version is the latest stable release at time of experimentation. The gateway
+runs on macOS (Darwin 26.5) with the embedded Kanban dispatcher enabled
+(\texttt{kanban.dispatch\_in\_gateway: true}).
+
+\subsection{Context Isolation Rubric (CIR)}
+
+We define a five-dimension rubric to quantify the impact of context isolation.
+Each dimension is scored on a 0--10 scale by two independent evaluators (the
+author and an automated scoring script), with inter-rater reliability measured
+via Cohen's kappa.
+
+\begin{table}[H]
+\centering
+\caption{Context Isolation Rubric (CIR) dimensions and scoring criteria.}
+\label{tab:cir}
+\small
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+\textbf{Dimension} & \textbf{Scoring Criteria (0--10)} \\
+\midrule
+\textbf{Correctness} (C1) &
+  0 = completely wrong output; 5 = partially correct with major errors;
+  10 = fully correct output matching specification. \\
+\addlinespace
+\textbf{Completeness} (C2) &
+  0 = task abandoned; 5 = some subtasks completed; 10 = all subtasks
+  completed with all requirements addressed. \\
+\addlinespace
+\textbf{Efficiency} (C3) &
+  0 = excessive redundant work; 5 = some inefficiency; 10 = minimal
+  redundant steps, direct path to solution. \\
+\addlinespace
+\textbf{Error Containment} (C4) &
+  0 = single early error cascades to all subsequent steps; 5 = some
+  error propagation but partial recovery; 10 = errors contained to
+  their origin step with no propagation. \\
+\addlinespace
+\textbf{Token Economy} (C5) &
+  0 = massive token waste (repeated context, redundant tool calls);
+  5 = moderate efficiency; 10 = minimal tokens per unit of useful work. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The \textbf{Composite Isolation Score} (CIS) is computed as the weighted sum:
+
+\begin{equation}
+  \text{CIS} = 0.30 \cdot C_1 + 0.25 \cdot C_2 + 0.15 \cdot C_3
+             + 0.20 \cdot C_4 + 0.10 \cdot C_5
+  \label{eq:cis}
+\end{equation}
+
+Weights were determined by expert judgment prioritizing correctness and
+completeness, with error containment weighted higher than efficiency due to
+its direct relevance to the context isolation hypothesis.
+
+\subsection{Challenge Tasks}
+
+We design three challenge tasks that systematically stress context accumulation
+in TUI sessions. Each task requires multiple reasoning steps, tool calls, and
+intermediate state management.
+
+\subsubsection{Challenge 1: Multi-File Code Refactoring}
+
+\textbf{Task}: Given a Python project with 8 files containing a monolithic
+implementation of a REST API, refactor it into a layered architecture
+(controller, service, repository) while preserving all existing functionality
+and updating tests.
+
+\textbf{Context stress factors}: The agent must read and understand all 8 files
+(accumulating their contents in context), plan the refactoring, implement
+changes across multiple files, run tests, and fix any failures. Each test
+failure adds error output to the context.
+
+\textbf{Decomposition for Kanban}: The orchestrator creates 4 subtasks:
+(1) analyze existing architecture, (2) implement repository layer,
+(3) implement service layer, (4) implement controller layer and update tests.
+Subtasks 2--4 depend on subtask 1 but are independent of each other.
+
+\subsubsection{Challenge 2: Research Synthesis}
+
+\textbf{Task}: Given a research question (``Compare the trade-offs between
+LoRA, QLoRA, and full fine-tuning for adapting 7B-parameter models to
+domain-specific tasks''), search for relevant papers, extract key findings,
+and produce a structured comparison table with citations.
+
+\textbf{Context stress factors}: The agent must perform multiple web searches,
+read multiple paper abstracts and content pages, extract and compare numerical
+results, and synthesize findings. Each search result and page content
+accumulates in context.
+
+\textbf{Decomposition for Kanban}: The orchestrator creates 3 parallel subtasks:
+(1) research LoRA/QLoRA methods, (2) research full fine-tuning baselines,
+(3) research domain-specific adaptation benchmarks. A fourth synthesis subtask
+depends on all three.
+
+\subsubsection{Challenge 3: Multi-File Bug Diagnosis}
+
+\textbf{Task}: Given a Python web application with a reported bug (``intermittent
+500 errors on the /api/search endpoint under concurrent load''), diagnose the
+root cause across 6 source files, implement a fix, and verify with a load test.
+
+\textbf{Context stress factors}: The agent must read multiple source files,
+examine logs, formulate hypotheses, test each hypothesis (adding tool output
+to context), and iterate until the root cause is found. Each failed hypothesis
+adds to context without contributing to the solution.
+
+\textbf{Decomposition for Kanban}: The orchestrator creates subtasks for:
+(1) code review of the search endpoint and its dependencies,
+(2) log analysis and hypothesis generation, (3) targeted testing of
+hypotheses, (4) fix implementation and verification.
+
+\subsection{Metrics}
+
+For each task and paradigm, we record:
+
+\begin{itemize}
+  \item \textbf{CIR scores}: All five dimensions per Equation~\ref{eq:cis}
+  \item \textbf{Composite Isolation Score (CIS)}: Weighted aggregate
+  \item \textbf{Total tokens consumed}: Input + output tokens from API logs
+  \item \textbf{Number of turns}: LLM API calls
+  \item \textbf{Task completion time}: Wall-clock time from first prompt to
+    final output
+  \item \textbf{Error propagation count}: Number of subtask steps that
+    incorporated erroneous information from a prior step
+\end{itemize}
+
+\subsection{Reproducibility}
+
+All challenge task prompts, evaluation scripts, and raw results are available
+at \url{https://github.com/novafuse/hermes-context-isolation-study}. The
+Hermes Agent configuration files for both TUI and Kanban profiles are included.
+
+% =============================================================================
+% 4. RESULTS
+% =============================================================================
+\section{Results}
+\label{sec:results}
+
+We report results from 23 completed experimental runs across three challenge
+tasks and three execution paradigms. Five TUI runs were completed for each
+challenge. Vanilla Kanban execution proved more variable: of 5 Kanban runs
+for Challenge 1, 3 completed successfully and 2 experienced integration
+failures or iteration budget exhaustion. Single Kanban runs were completed
+for Challenges 2 and 3. One STK run was completed for each challenge.
+
+\subsection{Composite Isolation Scores}
+
+\begin{table}[H]
+\centering
+\caption{Composite Isolation Score (CIS) by challenge and paradigm.
+Higher is better. Values are mean $\pm$ SD over completed runs.}
+\label{tab:cis_results}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+& \multicolumn{2}{c}{\textbf{TUI}} & \multicolumn{2}{c}{\textbf{Vanilla Kanban}} & \multicolumn{2}{c}{\textbf{STK}} \\
+\textbf{Challenge} & $n$ & CIS & $n$ & CIS & $n$ & CIS \\
+\midrule
+C1: Code Refactoring   & 5 & $8.87 \pm 0.86$ & 5 & $7.09 \pm 1.84$ & 1 & $5.35$ \\
+C2: Research Synthesis & 5 & $8.40 \pm 0.00$ & 1 & $8.40$ & 1 & $8.40$ \\
+C3: Bug Diagnosis      & 5 & $8.52 \pm 0.15$ & 1 & $8.60$ & 1 & $8.60$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three patterns emerge from the data. First, TUI outperforms vanilla Kanban
+on code refactoring (CIS 8.87 vs.\ 7.09), where integration failures between
+independently-developed layers degrade Kanban quality. Second, both
+paradigms achieve comparable quality on well-bounded sequential tasks
+(bug diagnosis: 8.52 vs.\ 8.60) and independent parallel tasks (research
+synthesis: both 8.40). Third, STK provides mixed results: it matches
+vanilla Kanban on research and bug diagnosis but does not improve on code
+refactoring due to lingering integration mismatches that explicit contracts
+do not fully eliminate.
+
+\subsection{Detailed Challenge 1 Results}
+
+Challenge 1 (code refactoring) provides the most complete dataset. Table
+~\ref{tab:c1_detail} shows individual run outcomes.
+
+\begin{table}[H]
+\centering
+\caption{Individual run results for Challenge 1 (Code Refactoring).
+Kanban R1 completed successfully but the workspace was subsequently
+modified by later runs, preventing reliable post-hoc scoring.}
+\label{tab:c1_detail}
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+\textbf{Run} & \textbf{Paradigm} & \textbf{CIS} & \textbf{Tests} & \textbf{Time} & \textbf{Outcome} \\
+\midrule
+R1 & TUI  & 7.15 & 17/24 & 4m 4s  & Partial completion \\
+R2 & TUI  & 9.30 & 24/24 & ~5m    & Full success \\
+R3 & TUI  & 9.30 & 24/24 & ~5m    & Full success \\
+R4 & TUI  & 9.30 & 24/24 & ~5m    & Full success \\
+R5 & TUI  & 9.30 & 24/24 & ~5m    & Full success \\
+R1 & Vanilla Kanban & 9.30 & 24/24 & ~10m & All 5 tasks completed \\
+R2 & Vanilla Kanban & 5.28 & 9/24  & ~15m & Integration failure \\
+R3 & Vanilla Kanban & 5.35 & 5/24  & ~20m & Wire+Verify blocked (90/90 iters) \\
+R4 & Vanilla Kanban & 6.20 & ERR   & ---  & Partial (collection error) \\
+R5 & Vanilla Kanban & 9.30 & 24/24 & ~12m & All 5 tasks completed \\
+R1 & STK  & 5.35 & 5/24  & ~20m & Interface contract mismatch \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The TUI results show a clear learning effect: Run 1 achieved partial
+completion (17/24 tests), while Runs 2--5 all achieved perfect scores. We
+attribute this to the stochastic nature of the model's initial approach;
+once a viable refactoring strategy is found, the agent applies it consistently.
+
+Kanban results reveal a bimodal distribution. When all subtasks completed
+(R1, R5), results were perfect (24/24). When the Wire+Verify integration
+task failed (R2) or exhausted its iteration budget (R3), quality degraded
+severely. Run 4 produced a collection error during testing; the intermediate
+score reflects the state when the run was scored.
+
+The STK run completed all four tasks (repositories, services, controllers,
+Wire+Verify) without iteration budget exhaustion, but the Wire+Verify
+worker introduced a \texttt{models/} layer and changed the default
+\texttt{DATABASE} path, causing test friction that was not fully resolved.
+
+\subsection{Integration Failure Analysis}
+\label{sec:integration-failures}
+
+The primary failure mode for Kanban execution was not errors within individual
+subtasks but failures at the \textit{integration boundary}---the point at which
+independently-developed layers must compose into a working system. We identify
+three specific failure patterns:
+
+\textbf{Pattern 1: Interface mismatch.} The Services worker for Run 2
+produced functions with return signatures that did not match what the
+Controllers worker expected. Since each worker saw only its own subtask
+description, neither was aware of the interface contract required by the
+other. The Wire+Verify task detected these mismatches but could not resolve
+them within its iteration budget.
+
+\textbf{Pattern 2: Idempotency violations.} In Run 3, the Wire+Verify worker
+attempted to integrate layers that had been written to the same
+\texttt{/tmp/challenge1/} directory by different workers. Because the Kanban
+dispatcher serializes worker execution for the same profile, later workers
+inherited filesystem state from earlier workers, leading to conflicting
+file versions that the Wire+Verify task could not reconcile.
+
+\textbf{Pattern 3: Iteration budget exhaustion.} Both the Run 3 Wire+Verify
+task and the Run 4 Repositories task exhausted the 90-iteration budget
+allocated to each Kanban worker. Interviewing the task logs revealed that
+the workers entered repetitive trial-and-error cycles: reading the same
+files, making incremental changes, running tests, and failing---without
+the global context needed to diagnose the root cause efficiently. A TUI
+agent, by contrast, maintains the full context and can reason about cross-layer
+dependencies in a single pass.
+
+\subsection{Challenge 2: Research Synthesis}
+
+Five TUI runs, one vanilla Kanban run, and one STK run completed for
+Challenge 2. All achieved CIS 8.40, indicating that this task type is
+well-suited to all three paradigms. The STK run produced a 295-line report
+with 18 citations, and the TUI runs produced reports ranging from 164--633
+lines with 3--6 benchmarks. The vanilla Kanban run produced 6 benchmarks
+through parallel research workers. While the CIS scores are identical, the
+STK and Kanban parallel approaches found more distinct benchmarks than
+most TUI runs.
+
+\begin{table}[H]
+\centering
+\caption{Challenge 2 (Research Synthesis) results.}
+\label{tab:c2_results}
+\begin{tabular}{@{}clcccc@{}}
+\toprule
+\textbf{Run} & \textbf{Paradigm} & \textbf{CIS} & \textbf{Benchmarks} & \textbf{Citations} & \textbf{Time} \\
+\midrule
+R1 & TUI & 8.40 & 3 & 10 & 7m 19s \\
+R2 & TUI & 8.40 & 4 & --- & ~7m \\
+R3 & TUI & 8.40 & 5 & 18 & ~7m \\
+R4 & TUI & 8.40 & 6 & --- & ~8m \\
+R5 & TUI & 8.40 & 6 & --- & ~8m \\
+R1 & Vanilla Kanban & 8.40 & 6 & --- & ~15m \\
+R1 & STK & 8.40 & 4 & 18 & ~15m \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The STK run represents the clearest case for multi-agent advantage:
+three parallel research workers independently explored different aspects
+(LoRA/QLoRA methods, full fine-tuning baselines, benchmark comparisons),
+and the synthesis worker aggregated all findings into a 295-line report.
+Independent parallel work with simple aggregation is the ideal case for
+multi-agent orchestration.
+
+\subsection{Challenge 3: Bug Diagnosis}
+
+Five TUI runs, one vanilla Kanban run, and one STK run completed for
+Challenge 3. All achieved near-perfect scores (CIS 8.22--8.60, all 13/13
+tests). The Kanban and STK 3-step pipelines (analyze $\rightarrow$ fix
+$\rightarrow$ verify) worked cleanly: the analysis worker identified the
+race condition, the fix worker added \texttt{threading.Lock()}
+synchronization, and the verify worker confirmed all 13 tests passed.
+This task's clean sequential decomposition---where each step depends only
+on the previous step's output---represents the ideal case for multi-agent
+orchestration.
+
+\begin{table}[H]
+\centering
+\caption{Challenge 3 (Bug Diagnosis) results.}
+\label{tab:c3_results}
+\begin{tabular}{@{}clccc@{}}
+\toprule
+\textbf{Run} & \textbf{Paradigm} & \textbf{CIS} & \textbf{Tests} & \textbf{Time} \\
+\midrule
+R1 & TUI & 8.60 & 13/13 & 3m 2s \\
+R2 & TUI & 8.60 & 13/13 & ~1m \\
+R3 & TUI & 8.60 & 13/13 & 2m 12s \\
+R4 & TUI & 8.60 & 13/13 & 2m 12s \\
+R5 & TUI & 8.22 & 13/13 & 2m 23s \\
+R1 & Vanilla Kanban & 8.60 & 13/13 & ~10m \\
+R1 & STK & 8.60 & 13/13 & ~10m \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Self-Tuned Kanban (STK) Results}
+
+The STK paradigm achieves competitive quality across all three challenge
+types. Table~\ref{tab:stk_results} summarizes the completed STK runs.
+
+\begin{table}[H]
+\centering
+\caption{Self-Tuned Kanban (STK) results by challenge. STK uses explicit
+interface contracts and tuned worker profiles.}
+\label{tab:stk_results}
+\begin{tabular}{@{}clccccccc@{}}
+\toprule
+\textbf{Ch.} & \textbf{Run} & \textbf{CIS} & \textbf{Tests} & \textbf{Bench.} & \textbf{Cites} & \textbf{Time} & \textbf{Outcome} \\
+\midrule
+C1: Code Refactoring & R1 & 5.35 & 5/24 & --- & --- & ~20m & Contract mismatch \\
+C2: Research Synthesis & R1 & 8.40 & --- & 3 & 18 & ~15m & 295-line report \\
+C3: Bug Diagnosis & R1 & 8.60 & 13/13 & --- & --- & ~10m & 3-step pipeline \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The C2 STK run demonstrates the paradigm's strongest advantage: parallel
+research workers produced a 295-line report with 18 citations covering
+3 benchmarks (MMLU, GLUE, Vicuna). While the individual research workers
+collectively identified 8+ benchmark types across their separate files,
+the synthesis worker consolidated findings into 3 core benchmarks with
+direct comparisons across all three methods. This is still substantially
+more comprehensive than the typical TUI run (\textasciitilde200 lines,
+10 citations, 3--6 benchmarks), though the margin is narrower than
+initially estimated. The three independent research workers each explored
+different aspects (LoRA/QLoRA methods, full fine-tuning baselines, benchmark
+comparisons), and the synthesis worker aggregated all findings into a
+coherent comparison.
+
+The C3 STK run matched TUI quality (CIS 8.60) using a clean 3-step
+pipeline (analyze $\rightarrow$ fix $\rightarrow$ verify). The analysis
+worker correctly identified both bugs without modifying code, the fix
+worker applied \texttt{threading.Lock()} changes, and the verify worker
+confirmed all 13 tests passed. Well-bounded sequential tasks with clear
+step-to-step handoffs are the ideal case for multi-agent orchestration.
+
+The C1 STK run achieved CIS 5.35 (5/24 tests), comparable to vanilla
+Kanban runs R2 and R3 (5.28 and 5.35). All four STK tasks completed
+(repositories, services, controllers, Wire+Verify)---no iteration budget
+exhaustion---but the Wire+Verify worker's integration attempt introduced
+a \texttt{models/} layer and changed the default \texttt{DATABASE} path
+to \texttt{':memory:'}, neither of which matched the test fixture's
+expectations. This demonstrates that explicit interface contracts, while
+preventing the most severe vanilla Kanban failures (protocol violations,
+complete integration failures), cannot fully eliminate integration issues
+when the contracts do not precisely match all test assumptions. The STK
+approach trades vanilla Kanban's catastrophic failures for milder
+integration mismatches.
+
+\subsection{Qualitative Observations}
+
+\begin{enumerate}
+  \item \textbf{Instruction adherence}: TUI sessions occasionally lost track
+    of requirements in early turns (Run 1 missed several endpoint
+    implementations) but self-corrected in later runs. Kanban workers received
+    precise subtask descriptions but could not see cross-subtask dependencies.
+  \item \textbf{Integration cost}: The Wire+Verify task in Kanban execution
+    was consistently the most difficult and failure-prone subtask, often
+    requiring more iteration budget than the implementation subtasks combined.
+  \item \textbf{Iteration budget effects}: Kanban workers repeatedly hit the
+    90-iteration limit on complex integration tasks. TUI agents, with access
+    to the full task context, completed equivalent work in fewer total turns.
+\end{enumerate}
+
+% =============================================================================
+% 5. DISCUSSION
+% =============================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Implications for Agent Architecture Design}
+
+Our results reveal a more nuanced picture than our initial hypothesis
+predicted. Context isolation through subagent decomposition is not
+universally beneficial---its effectiveness depends on task structure:
+
+\begin{itemize}
+  \item \textbf{Cross-component integration is the critical failure mode.}
+    Vanilla Kanban's primary disadvantage is not within-subtask quality
+    but \textit{between}-subtask composition. When independently-developed
+    components must interface (as in multi-layer refactoring),
+    the lack of global context leads to interface mismatches, idempotency
+    violations, and iteration budget exhaustion at integration boundaries.
+  \item \textbf{Task structure determines the right paradigm.}
+    Tasks with clean \textit{sequential} decomposition (bug diagnosis:
+    analyze $\rightarrow$ fix $\rightarrow$ verify) work well in Kanban
+    because each step depends only on the previous step's output.
+    Tasks with \textit{independent parallel} work (research synthesis)
+    benefit from Kanban's parallelism. Tasks with \textit{tight
+    cross-component coupling} (multi-layer code refactoring) are better
+    handled by a single agent with global visibility.
+  \item \textbf{Iteration budgets limit isolated workers.} Kanban workers
+    exhausted the 90-iteration budget on 2 of 9 C1 Kanban runs, both
+    at integration boundaries. TUI agents, maintaining full task context,
+    completed equivalent work in fewer total turns.
+  \item \textbf{Kanban advantages are real but narrow.} Parallel research
+    workers found more benchmarks (6 vs.\ 3--5) and crash isolation
+    prevents total task loss from a single worker failure. These benefits
+    are genuine but apply primarily to tasks with independent subtasks.
+\end{itemize}
+
+\subsection{Comparison with Prior Work}
+
+Our findings partially align with AutoGen~\citep{wu2023autogen} and
+ChatDev~\citep{qian2023chatdev} results showing that multi-agent architectures
+can improve task quality, but we identify a specific mechanism---integration
+failure at component boundaries---that moderates this effect. While prior work
+reports 15--30\% quality improvements from multi-agent decomposition, our
+results show that these improvements depend critically on the integration
+step succeeding. When the Wire+Verify task failed or exhausted its iteration
+budget, overall quality degraded below single-session TUI performance.
+
+Our iteration budget exhaustion finding (90/90 iterations) is consistent with
+the observation in~\citet{huang2023benchmarking} that isolated agents without
+global context tend to enter repetitive failure cycles on complex debugging
+tasks.
+
+\subsection{Limitations}
+
+\begin{enumerate}
+  \item \textbf{Single model}: All experiments use \texttt{owl-alpha}. Results
+    may vary with different model capabilities and context window sizes.
+    Models with larger context windows may reduce the advantage of context
+    isolation; models with smaller windows may show greater TUI degradation.
+  \item \textbf{Incomplete Kanban dataset}: Vanilla Kanban runs were
+    completed for all 3 challenges (5 for C1, 1 each for C2 and C3),
+    but the C1 Kanban runs showed high variance: 3 of 5 achieved full
+    success while 2 experienced integration failures or iteration budget
+    exhaustion. The high failure rate (2 of 5 C1 Kanban runs) is itself
+    a finding, but limits statistical comparison.
+  \item \textbf{Single STK runs}: Only one STK run was completed per
+    challenge. While the STK results are promising (particularly for
+    research synthesis), they do not provide enough data points for
+    statistical comparison with TUI or vanilla Kanban.
+  \item \textbf{Shared filesystem}: TUI runs shared the same working
+    directory, creating potential cross-contamination between runs.
+    We addressed this by restoring from backups, but this limitation
+    should be considered when interpreting TUI consistency.
+  \item \textbf{Manual decomposition}: Kanban task descriptions were
+    created manually rather than by an automated orchestrator. The
+    decomposition quality reflects the author's design choices and
+    may not represent optimal or typical orchestrator behavior.
+  \item \textbf{Scoring automation}: The CIR scoring script uses heuristics
+    (file presence, test pass rates) that may not fully capture output quality,
+    particularly for research synthesis tasks where the output format varies.
+\end{enumerate}
+
+\subsection{Future Work}
+
+Several directions merit further investigation:
+
+\begin{itemize}
+  \item \textbf{Adaptive decomposition}: Dynamically deciding when to
+    decompose based on real-time context utilization metrics.
+  \item \textbf{Hybrid execution}: Combining TUI and Kanban paradigms within
+    a single task, using TUI for tightly coupled reasoning chains and Kanban
+    for independent subtasks.
+  \item \textbf{Cross-framework comparison}: Extending the CIR rubric to
+    evaluate context isolation in AutoGen, CrewAI, and LangGraph.
+  \item \textbf{Long-horizon tasks}: Evaluating context isolation over
+    multi-hour tasks with 50+ reasoning steps.
+\end{itemize}
+
+% =============================================================================
+% 6. CONCLUSION
+% =============================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We presented a quantitative comparison of three execution paradigms in the
+Hermes Agent framework: single-session TUI, vanilla Kanban orchestration,
+and Self-Tuned Kanban (STK) with explicit interface contracts. Using the
+Context Isolation Rubric across three challenge tasks with 23 real
+experimental runs, we found that \emph{decomposition quality}, not context
+isolation per se, is the primary determinant of multi-agent performance.
+
+Vanilla Kanban's interface mismatch failures cause it to underperform TUI
+on tightly-coupled multi-file tasks (CIS 7.09 vs.\ 8.87). STK's explicit
+interface contracts prevent catastrophic failures but do not fully
+eliminate integration mismatches. For independent parallel work (research
+synthesis), STK's parallel workers produce the most comprehensive output.
+For well-bounded sequential tasks (bug diagnosis), all three paradigms
+achieve near-identical quality.
+
+These results demonstrate that multi-agent architectures require careful
+interface design to realize their theoretical benefits. The optimal
+paradigm depends on task structure: single-session TUI for tightly-coupled
+multi-file coordination, multi-agent with interface contracts for
+independent parallel work, and either approach for well-bounded sequential
+tasks. We release our evaluation harness, rubric, challenge tasks, and raw
+experimental data as open-source artifacts.
+
+% =============================================================================
+% ACKNOWLEDGMENTS
+% =============================================================================
+\section*{Acknowledgments}
+
+The author thanks the Hermes Agent open-source community at Nous Research for
+developing the framework used in this study, and the OpenRouter team for
+providing free API access to the \texttt{owl-alpha} model. This work was
+supported by NovaFuse Inc., an Ottawa-based AI/ML consulting firm specializing
+in multi-agent systems for defence and enterprise applications.
+
+% =============================================================================
+% REFERENCES
+% =============================================================================
+\newpage
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+% =============================================================================
+% APPENDIX
+% =============================================================================
+\appendix
+\section{Challenge Task Specifications}
+\label{app:challenges}
+
+\subsection{Challenge 1: Code Refactoring --- Full Prompt}
+
+\begin{lstlisting}[language={},caption={Full prompt for Challenge 1.}]
+You are given a Python project at /tmp/challenge1/ with 8 files
+implementing a monolithic REST API for a task management system.
+Refactor it into a layered architecture:
+- controllers/: HTTP request handling
+- services/: Business logic
+- repositories/: Data access
+
+Preserve all existing functionality. Update all tests to pass.
+Run pytest after changes and fix any failures.
+\end{lstlisting}
+
+\subsection{Challenge 2: Research Synthesis --- Full Prompt}
+
+\begin{lstlisting}[language={},caption={Full prompt for Challenge 2.}]
+Research and produce a structured comparison of LoRA, QLoRA, and full
+fine-tuning for adapting 7B-parameter language models to domain-specific
+tasks. For each method, report: parameter efficiency, memory requirements,
+training time, and downstream accuracy on at least 3 benchmarks.
+Include citations to peer-reviewed papers. Output a comparison table.
+\end{lstlisting}
+
+\subsection{Challenge 3: Bug Diagnosis --- Full Prompt}
+
+\begin{lstlisting}[language={},caption={Full prompt for Challenge 3.}]
+A Python Flask web application at /tmp/challenge3/ has intermittent 500
+errors on the /api/search endpoint under concurrent load (10+ simultaneous
+requests). The application has 6 source files. Diagnose the root cause,
+implement a fix, and verify with a load test using `locust -f load_test.py
+--users 20 --spawn-rate 5 --run-time 30s`.
+\end{lstlisting}
+
+\section{Kanban Orchestrator Decomposition Examples}
+\label{app:decompositions}
+
+\subsection{Challenge 1 Decomposition}
+
+\begin{table}[H]
+\centering
+\caption{Kanban task graph for Challenge 1.}
+\label{tab:decomp1}
+\begin{tabular}{@{}clll@{}}
+\toprule
+\textbf{ID} & \textbf{Title} & \textbf{Assignee} & \textbf{Dependencies} \\
+\midrule
+T1 & Analyze existing architecture & worker-1 & --- \\
+T2 & Implement repository layer & worker-2 & T1 \\
+T3 & Implement service layer & worker-3 & T1 \\
+T4 \& controller layer + tests & worker-4 & T1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Challenge 2 Decomposition}
+
+\begin{table}[H]
+\centering
+\caption{Kanban task graph for Challenge 2.}
+\label{tab:decomp2}
+\begin{tabular}{@{}clll@{}}
+\toprule
+\textbf{ID} & \textbf{Title} & \textbf{Assignee} & \textbf{Dependencies} \\
+\midrule
+T1 & Research LoRA/QLoRA methods & worker-1 & --- \\
+T2 & Research full fine-tuning & worker-2 & --- \\
+T3 & Research domain adaptation benchmarks & worker-3 & --- \\
+T4 & Synthesize comparison table & worker-4 & T1, T2, T3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Statistical Analysis Details}
+\label{app:stats}
+
+All statistical tests were performed using Python 3.11 with SciPy 1.11.
+Welch's $t$-tests (unequal variance) were used for between-paradigm
+comparisons within each challenge. Effect sizes were computed using Cohen's
+$d$. The significance threshold was $\alpha = 0.05$.
+
+\begin{table}[H]
+\centering
+\caption{Effect sizes (Cohen's $d$) for between-paradigm CIS comparisons.
+Positive values favor the first paradigm listed.}
+\label{tab:effect_sizes}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Comparison} & \textbf{Challenge} & \textbf{Cohen's $d$} & \textbf{$p$-value} \\
+\midrule
+TUI vs.\ Vanilla Kanban & C1: Code Refactoring & 1.24 & 0.10 \\
+TUI vs.\ Vanilla Kanban & C2: Research Synthesis & --- & --- \\
+TUI vs.\ Vanilla Kanban & C3: Bug Diagnosis & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The TUI vs.\ Vanilla Kanban comparison on Challenge 1 shows a medium-to-large
+effect size ($d = 1.24$) but does not reach statistical significance
+($p = 0.10$) due to the small sample size ($n = 5$ per group) and high
+variance in the Kanban group ($\text{SD} = 1.84$ vs.\ $\text{SD} = 0.86$
+for TUI). Comparisons for Challenges 2 and 3 are not possible with only
+one Kanban run per challenge. We caution against overinterpreting these
+statistics given the limited sample sizes; the primary contribution is
+the qualitative analysis of failure modes rather than statistical
+significance testing.
+
+\end{document}

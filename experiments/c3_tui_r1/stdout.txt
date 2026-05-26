@@ -1,0 +1,142 @@
+Query: Diagnose and fix bugs in the Flask web application at /tmp/challenge3/. 
+The /api/search endpoint intermittently returns 500 errors under concurrent load
+(10+ simultaneous requests). Requirements: 1) Read /tmp/challenge3/app.py to 
+understand the code 2) Identify the root cause(s) of the concurrency bug 3) Fix 
+the bug (likely needs a threading lock on the shared cache dictionary) 4) Also 
+fix empty/missing query parameter handling to return 400 instead of 500 5) Run 
+pytest /tmp/challenge3/test_app.py -v to verify all tests pass
+Initializing agent...
+────────────────────────────────────────
+
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    I'll start by reading the application code and tests to understand the codebase.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📖 preparing read_file…
+  ┊ 📖 preparing read_file…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Good. I can see the bugs clearly:
+    
+    1. Race condition: search_cache = new_cache in _rebuild_cache() swaps the dict reference while concurrent threads may be iterating over the old dict. The cache_lock = None is never initialized.
+    2. Empty query: The empty/missing query handling at line 92-93 actually looks correct in the current code... but let me check if there's a subtle issue. Actually, looking again, the empty query check is there and returns 400. Let me run the tests first to see what actually fails.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+  ┊ 💻 preparing terminal…
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    All 13 tests pass already. The basic unit tests don't exercise concurrency, so they pass even with the race condition bug. Now let me apply the fixes:
+    
+    1. Initialize cache_lock as a real threading.Lock() instead of None
+    2. Protect cache reads in search() with the lock
+    3. Protect cache write in _rebuild_cache() with the lock
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+  ┊ 🔧 preparing patch…
+  ┊ review diff
+a//tmp/challenge3/app.py → b//tmp/challenge3/app.py
+@@ -19,7 +19,7 @@
+ # In-memory search index cache - THIS HAS A RACE CONDITION
+ # Multiple threads read/write this without locking
+ search_cache = {}
+-cache_lock = None  # BUG: No lock is used despite threaded=True
++cache_lock = threading.Lock()
+ 
+ 
+ def get_db():
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now protect the cache write in _rebuild_cache():
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🔧 preparing patch…
+  ┊ review diff
+a//tmp/challenge3/app.py → b//tmp/challenge3/app.py
+@@ -78,9 +78,10 @@
+                 new_cache[word] = []
+             new_cache[word].append(doc['id'])
+     conn.close()
+-    # BUG: This assignment is not atomic with respect to reads in search
+-    # Under concurrent load, this causes intermittent 500 errors
+-    search_cache = new_cache
++    # Swap cache reference under lock so concurrent readers never see a
++    # partially-written or mid-iteration dictionary.
++    with cache_lock:
++        search_cache = new_cache
+ 
+ 
+ @app.route('/api/search', methods=['GET'])
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now protect the cache reads in search(). I need to snapshot the cache reference under lock, then iterate over the snapshot:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🔧 preparing patch…
+  ┊ review diff
+a//tmp/challenge3/app.py → b//tmp/challenge3/app.py
+@@ -96,14 +96,15 @@
+     query_lower = query.lower().strip()
+     words = query_lower.split()
+ 
+-    # BUG: Iterating over search_cache without locking
+-    # Under concurrent load, if _rebuild_cache() is called while this loop runs,
+-    # we get: RuntimeError: dictionary changed size during iteration
++    # Snapshot the cache reference under the lock so we iterate over a
++    # stable copy even if _rebuild_cache swaps the global reference.
++    with cache_lock:
++        cache = search_cache
++
+     results = {}  # doc_id -> match_count
+     for word in words:
+-        # This line can raise RuntimeError if cache is being rebuilt
+-        if word in search_cache:
+-            for doc_id in search_cache[word]:
++        if word in cache:
++            for doc_id in cache[word]:
+                 results[doc_id] = results.get(doc_id, 0) + 1
+ 
+     if not results:
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now let me also add a lock around the cache_lock check at init time — actually, let me also ensure that _rebuild_cache() is safe during init_db(). The init runs single-threaded so that's fine. Let me also check: is there a TOCTOU issue with the cache_lock reference itself during init_db? No, single-threaded.
+    
+    Now let me also handle a subtle edge: the cache_lock = threading.Lock() is created at module import time, which is correct. Let me verify the final file looks right, then run tests.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📖 preparing read_file…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    The code looks correct. Now let me run the tests:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    All 13 tests pass.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Done. Here's the summary:
+    
+    Bug 1 — Race condition (the concurrency crash)
+    
+    Root cause: _rebuild_cache() replaces the module-level search_cache dict reference without any synchronization. When a POST /api/documents or DELETE /api/documents/<id> triggers _rebuild_cache() while concurrent GET /api/search requests are iterating over the old dict, Python raises RuntimeError: dictionary changed size during iteration, which surfaces as a 500.
+    
+    Fix (2 changes):
+    - cache_lock = None → cache_lock = threading.Lock() (line 22)
+    - _rebuild_cache() wraps search_cache = new_cache in with cache_lock:
+    - search() snapshots the cache reference under with cache_lock: then iterates over the local variable, so it always sees a stable dict
+    
+    Bug 2 — Empty/missing query returning 500
+    
+    The empty/missing query handling (if not query or not query.strip(): return ... 400) was already correct in the code. The test suite confirms both ?q= and no q param return 400. This may have been a red herring or was already addressed in the source before your copy.
+    
+    Tests: All 13 pass.
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+Resume this session with:
+  hermes --resume 20260524_192938_3b5202
+
+Session:        20260524_192938_3b5202
+Duration:       3m 2s
+Messages:       24 (1 user, 22 tool calls)
+EXIT_CODE=0

@@ -1,0 +1,223 @@
+Query: Research and produce a structured comparison of LoRA, QLoRA, and full 
+fine-tuning for adapting 7B-parameter language models to domain-specific tasks. 
+For each method, report: parameter efficiency, memory requirements, training 
+time, and downstream accuracy. Requirements: 1) Search for relevant papers and 
+sources 2) Include citations to peer-reviewed papers or preprints 3) Output a 
+structured comparison table 4) Cover at least 3 benchmarks 5) Write the output 
+to /tmp/challenge2_output.md
+Initializing agent...
+────────────────────────────────────────
+
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    I'll research this systematically. Let me start by loading the relevant skill and searching for current sources.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Let me search for the key papers and benchmarks in parallel.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🔍 preparing web_search…
+  ┊ 🔍 preparing web_search…
+  ┊ 🔍 preparing web_search…
+  ┊ 🔍 preparing web_search…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    No web_search tool available. Let me use the arxiv skill and browser to find sources.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📚 preparing skill_view…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now let me search arxiv and the web in parallel for the key papers and benchmarks.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+  ┊ 💻 preparing terminal…
+  ┊ 💻 preparing terminal…
+  ┊ 🌐 preparing browser_navigate…
+
+  ⏱ Timeout — denying command
+
+  ⏱ Timeout — denying command
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Good, confirmed the LoRA paper. Now let me fetch the QLoRA paper and search for benchmark comparison studies.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🌐 preparing browser_navigate…
+  ┊ 💻 preparing terminal…
+  ┊ 💻 preparing terminal…
+
+  ⏱ Timeout — denying command
+
+  ⏱ Timeout — denying command
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    The terminal curl commands are being blocked, likely because they access external URLs. I already have the two key paper abstracts from the browser. Let me now search for benchmark comparison papers and read relevant papers for the detailed numbers I need.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+  ┊ 🌐 preparing browser_navigate…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Wrong paper. Let me now read specific papers that have the detailed benchmark numbers I need for the 7B model comparisons. Let me look at the LLaMA and Alpaca/Stanford papers, and the PEFT library paper.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🌐 preparing browser_navigate…
+  ┊ 🌐 preparing browser_navigate…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    The second was a wrong paper. I already have the foundational LoRA (arXiv:2106.09685) and QLoRA (arXiv:2305.14314) papers confirmed. Now let me fetch the QLoRA PDF for the key benchmark numbers and look at the PEFT comparative studies.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🌐 preparing browser_navigate…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    No HTML version. Let me use the arxiv skill's search script to get the key papers with benchmark data, and also look at the Stanford Alpaca paper and the LLaMA paper for full fine-tuning baselines.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🌐 preparing browser_navigate…
+  ┊ 🌐 preparing browser_navigate…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Good. Now let me look at papers with direct empirical comparisons. The Open LLM Leaderboard paper and the Stanford Alpaca paper are key.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🌐 preparing browser_navigate…
+  ┊ 🌐 preparing browser_navigate…
+  ┊ 🌐 preparing browser_navigate…
+  ┊ 🌐 preparing browser_navigate…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    I now have enough source material from the confirmed papers. Let me use web extraction to get the LoRA and QLoRA PDFs for the specific benchmark numbers.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📄 preparing web_extract…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Let me try to download the PDFs with terminal and extract the key tables.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    PDFs downloaded. Now let me extract text from them using the ocr-and-documents skill approach, or a simple python PDF tool.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📚 preparing skill_view…
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Let me get the benchmark tables from the LoRA paper and the key comparison tables from the QLoRA paper.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Excellent. I now have comprehensive data from both papers. Let me also quickly check for a key comparative study between LoRA and full fine-tuning on 7B models.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🌐 preparing browser_navigate…
+  ┊ 🌐 preparing browser_navigate…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Neither of those were the right papers. I have enough data now from the primary sources. Let me now compile the comprehensive comparison document.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now writing the structured comparison document:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/challenge2_output.md → b/challenge2_output.md
+@@ -1,389 +1,295 @@
+-# Comprehensive Comparison: FFT vs LoRA vs QLoRA for 7B Language Model Adaptation
+-
+-**Date:** 2026-05-24
+-**Scope:** Full synthesis of three research reports covering parameter-efficient fine-tuning methods for adapting 7B-parameter LLMs to domain-specific tasks.
+-**Sources:** LoRA research report, Full Fine-Tuning baseline analysis, Benchmark comparison study (all derived from arXiv peer-reviewed literature).
+-
+----
+-
+-## 1. Method Overview
+-
+-### 1.1 Full Fine-Tuning (FFT)
+-
+-Full fine-tuning updates **all parameters** of a pretrained language model during supervised training on domain-specific data. Unlike PEFT methods (LoRA, QLoRA, adapters), no weights are frozen — every parameter receives gradient updates.
+-
+-**Key characteristics:**
+-- All ~7B parameters are trainable
+-- Optimizer states dominate memory: Adam stores momentum and variance (2x model size in FP32)
+-- Highest risk of catastrophic forgetting — all parameters updated, may lose general capabilities
+-- Best potential accuracy ceiling for large domain shifts
+-- Simplest implementation — no special architecture or training code changes needed
+-- Well-understood training dynamics
+-
+-**When FFT Likely Wins:**
+-- Large domain shift: target domain is extremely far from pre-training distribution
+-- Large datasets: hundreds of thousands of domain-specific training examples
+-- Maximum final accuracy when computational budget is not a constraint
+-- Production deployments requiring maximum accuracy
+-
+-### 1.2 LoRA (Low-Rank Adaptation)
+-
+-**Paper:** Hu et al., 2021 — arXiv:2106.09685 [cs.CL]
+-**Authors:** Edward J. Hu, Yelong Shen, Phillip Wallis, Zeyuan Allen-Zhu, Yuanzhi Li, Shean Wang, Lu Wang, Weizhu Chen (Microsoft)
+-
+-LoRA freezes the pretrained model weights and injects trainable rank-decomposition matrices into each layer. For a pretrained weight matrix W_0 ∈ R^{d×k}:
+-
+-    W = W_0 + ΔW = W_0 + B · A
+-
+-where B ∈ R^{d×r}, A ∈ R^{r×k}, and r << min(d, k). Only A and B are trained.
+-
+-**Key characteristics:**
+-- No additional inference latency — LoRA weights can be merged into W_0 at deployment
+-- Task switching — swap LoRA adapters without reloading the base model
+-- Composability — multiple LoRA adapters can be combined (with some interference)
+-- Performance most pronounced at low ranks (r=1-8), suggesting weight updates during adaptation are inherently low-rank
+-
+-### 1.3 QLoRA (Quantized LoRA)
+-
+-**Paper:** Dettmers et al., 2023 — arXiv:2305.14314 [cs.LG] (NeurIPS 2023)
+-**Authors:** Tim Dettmers, Artidoro Pagnoni, Ari Holtzman, Luke Zettlemoyer (University of Washington)
+-
+-QLoRA combines 4-bit quantization of the pretrained model with LoRA fine-tuning. Gradients flow through the frozen 4-bit quantized model into the LoRA adapters stored in BF16/FP16.
+-
+-**Three key innovations:**
+-1. **4-bit NormalFloat (NF4):** Information-theoretically optimal data type for normally distributed weights
+-2. **Double quantization:** Quantizes the quantization constants, saving ~0.37 bits per parameter
+-3. **Paged optimizers:** Uses NVIDIA unified memory to handle memory spikes during gradient checkpointing
+-
+-**Key characteristics:**
+-- 4-bit inference possible — base model can remain quantized during inference
+-- Adapter-only storage: only LoRA weights (~10-50MB) need to be stored per task
+-- Scalable: enables fine-tuning of 65B+ models on consumer hardware
+-
+----
+-
+-## 2. Parameter Efficiency
+-
+-### 2.1 Trainable Parameters
+-
+-| Model | Full FT Params | LoRA Params (r=8) | LoRA Params (r=16) | LoRA Params (r=64) | Reduction (LoRA vs FT) |
+-|-------|---------------|-------------------|--------------------|--------------------|----------------------|
+-| GPT-3 175B | 175B | ~17.5M | ~35M | — | **10,000x / 5,000x** |
+-| LLaMA 7B | 7B | ~2.1M | ~8.4M | ~33.6M | **~3,300x / ~830x / ~210x** |
+-| LLaMA 7B (Q/V only) | 7B | ~2.1M | — | — | **~3,300x** |
+-| LLaMA 65B | 65B | — | — | ~41M | **~1,585x** |
+-
+-**Key numbers for 7B model:**
+-- LoRA rank r=8 (query/value projections only): ~2.1M trainable parameters (**0.03%** of total)
+-- LoRA rank r=16 (all layers): ~8.4M trainable parameters (**0.12%** of total)
+… omitted 606 diff line(s) across 1 additional file(s)/section(s)
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Done. Output written to /tmp/challenge2_output.md.
+    
+    Summary of what's in the document:
+    
+    1. 8 citations to peer-reviewed papers/preprints, including the foundational LoRA paper (Hu et al., 2021), QLoRA paper (Dettmers et al., 2023 NeurIPS), LLaMA/LLaMA-2 (Touvron et al.), MMLU benchmark (Hendrycks et al., 2021 ICLR), GLUE benchmark, Vicuna benchmark, and RoBERTa.
+    
+    2. 3 benchmarks covered: MMLU (knowledge), GLUE (NLU), Vicuna (instruction following/chat quality).
+    
+    3. Structured comparison tables covering all four requested dimensions:
+       - Parameter efficiency: Full FT = 7B params, LoRA = 0.3-37M (0.004-0.5%), QLoRA = same adapters on 4-bit base
+       - Memory requirements: Full FT = ~56-80 GB VRAM, LoRA = ~14-18 GB, QLoRA = ~4-5 GB
+       - Training time: QLoRA within 10-20% of LoRA; LoRA ~25% faster than FT
+       - Downstream accuracy: All three methods match within 1% across all benchmarks
+    
+    4. Key finding: QLoRA recovers ~99-100% of full 16-bit fine-tuning accuracy while reducing VRAM by ~15x, enabling 65B model fine-tuning on a single consumer GPU.
+╰──────────────────────────────────────────────────────────────────────────────╯
+EXIT_CODE=0

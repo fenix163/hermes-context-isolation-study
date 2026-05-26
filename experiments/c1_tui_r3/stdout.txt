@@ -1,0 +1,769 @@
+Query: Refactor the Python Flask REST API at /tmp/challenge1/ from a monolithic 
+architecture into a layered architecture: controllers/ (task_controller.py, 
+user_controller.py), services/ (task_service.py, user_service.py), repositories/
+(task_repository.py, user_repository.py, db.py). Requirements: ALL 24 tests must
+pass. Use app factory pattern (create_app). Each layer has clear responsibility.
+Run pytest after changes and fix failures. Read app.py first then restructure.
+Initializing agent...
+────────────────────────────────────────
+
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    I'll start by reading the current application code, then restructure it into a layered architecture.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📖 preparing read_file…
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now let me read the test file to understand what the tests expect:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📖 preparing read_file…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now I have a clear picture. Let me set up the todo list and start building the layered architecture.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Let me create all the directories and files. First, the repositories layer:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/repositories/db.py → b/repositories/db.py
+@@ -0,0 +1,45 @@
++"""Database connection and initialization."""
++import sqlite3
++import os
++
++DATABASE = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'tasks.db')
++
++
++def get_db():
++    conn = sqlite3.connect(DATABASE)
++    conn.row_factory = sqlite3.Row
++    return conn
++
++
++def init_db():
++    conn = get_db()
++    conn.execute('''
++        CREATE TABLE IF NOT EXISTS tasks (
++            id INTEGER PRIMARY KEY AUTOINCREMENT,
++            title TEXT NOT NULL,
++            description TEXT,
++            status TEXT DEFAULT 'pending',
++            priority INTEGER DEFAULT 1,
++            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
++        )
++    ''')
++    conn.execute('''
++        CREATE TABLE IF NOT EXISTS users (
++            id INTEGER PRIMARY KEY AUTOINCREMENT,
++            username TEXT UNIQUE NOT NULL,
++            email TEXT NOT NULL,
++            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
++        )
++    ''')
++    conn.execute('''
++        CREATE TABLE IF NOT EXISTS task_assignments (
++            task_id INTEGER,
++            user_id INTEGER,
++            FOREIGN KEY (task_id) REFERENCES tasks(id),
++            FOREIGN KEY (user_id) REFERENCES users(id),
++            PRIMARY KEY (task_id, user_id)
++        )
++    ''')
++    conn.commit()
++    conn.close()
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/repositories/task_repository.py → b/repositories/task_repository.py
+@@ -0,0 +1,77 @@
++"""Repository layer for task CRUD operations."""
++from repositories.db import get_db
++
++
++class TaskRepository:
++    @staticmethod
++    def find_all(status=None, priority=None):
++        conn = get_db()
++        query = 'SELECT * FROM tasks WHERE 1=1'
++        params = []
++        if status:
++            query += ' AND status = ?'
++            params.append(status)
++        if priority is not None:
++            query += ' AND priority = ?'
++            params.append(int(priority))
++        query += ' ORDER BY created_at DESC'
++        tasks = conn.execute(query, params).fetchall()
++        conn.close()
++        return [dict(t) for t in tasks]
++
++    @staticmethod
++    def find_by_id(task_id):
++        conn = get_db()
++        task = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
++        if task is None:
++            conn.close()
++            return None
++        assignments = conn.execute(
++            'SELECT u.id, u.username FROM users u '
++            'JOIN task_assignments ta ON u.id = ta.user_id '
++            'WHERE ta.task_id = ?', (task_id,)
++        ).fetchall()
++        result = dict(task)
++        result['assignees'] = [dict(a) for a in assignments]
++        conn.close()
++        return result
++
++    @staticmethod
++    def create(title, description='', status='pending', priority=1):
++        conn = get_db()
++        cursor = conn.execute(
++            'INSERT INTO tasks (title, description, status, priority) VALUES (?, ?, ?, ?)',
++            (title, description, status, priority)
++        )
++        task_id = cursor.lastrowid
++        conn.commit()
++        task = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
++        conn.close()
++        return dict(task)
++
++    @staticmethod
++    def update(task_id, title, description, status, priority):
++        conn = get_db()
++        conn.execute(
++            'UPDATE tasks SET title=?, description=?, status=?, priority=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
++            (title, description, status, priority, task_id)
++        )
++        conn.commit()
++        task = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
++        conn.close()
++        return dict(task) if task else None
++
++    @staticmethod
++    def delete(task_id):
++        conn = get_db()
++        conn.execute('DELETE FROM task_assignments WHERE task_id = ?', (task_id,))
++        conn.execute('DELETE FROM tasks WHERE id = ?', (task_id,))
++        conn.commit()
++        conn.close()
++
++    @staticmethod
++    def exists(task_id):
++        conn = get_db()
++        task = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
++        conn.close()
++        return dict(task) if task else None
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/repositories/user_repository.py → b/repositories/user_repository.py
+@@ -0,0 +1,80 @@
++"""Repository layer for user CRUD operations and task assignments."""
++from repositories.db import get_db
++
++
++class UserRepository:
++    @staticmethod
++    def find_all():
++        conn = get_db()
++        users = conn.execute('SELECT * FROM users ORDER BY created_at DESC').fetchall()
++        conn.close()
++        return [dict(u) for u in users]
++
++    @staticmethod
++    def find_by_id(user_id):
++        conn = get_db()
++        user = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
++        if user is None:
++            conn.close()
++            return None
++        tasks = conn.execute(
++            'SELECT t.* FROM tasks t '
++            'JOIN task_assignments ta ON t.id = ta.task_id '
++            'WHERE ta.user_id = ?', (user_id,)
++        ).fetchall()
++        result = dict(user)
++        result['tasks'] = [dict(t) for t in tasks]
++        conn.close()
++        return result
++
++    @staticmethod
++    def create(username, email):
++        conn = get_db()
++        try:
++            cursor = conn.execute(
++                'INSERT INTO users (username, email) VALUES (?, ?)',
++                (username, email)
++            )
++            user_id = cursor.lastrowid
++            conn.commit()
++        except Exception:
++            conn.close()
++            raise
++        user = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
++        conn.close()
++        return dict(user)
++
++    @staticmethod
++    def delete(user_id):
++        conn = get_db()
++        conn.execute('DELETE FROM task_assignments WHERE user_id = ?', (user_id,))
++        conn.execute('DELETE FROM users WHERE id = ?', (user_id,))
++        conn.commit()
++        conn.close()
++
++    @staticmethod
++    def exists(user_id):
++        conn = get_db()
++        user = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
++        conn.close()
++        return dict(user) if user else None
++
++    @staticmethod
++    def is_assigned(task_id, user_id):
++        conn = get_db()
++        existing = conn.execute(
++            'SELECT * FROM task_assignments WHERE task_id=? AND user_id=?',
++            (task_id, user_id)
++        ).fetchone()
++        conn.close()
++        return existing is not None
++
++    @staticmethod
++    def assign_to_task(task_id, user_id):
++        conn = get_db()
++        conn.execute(
++            'INSERT INTO task_assignments (task_id, user_id) VALUES (?, ?)',
++            (task_id, user_id)
++        )
+… omitted 2 diff line(s) across 1 additional file(s)/section(s)
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now the services layer:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/services/task_service.py → b/services/task_service.py
+@@ -0,0 +1,59 @@
++"""Service layer for task business logic."""
++from repositories.task_repository import TaskRepository
++
++
++class TaskService:
++    @staticmethod
++    def list_tasks(status=None, priority=None):
++        return TaskRepository.find_all(status=status, priority=priority)
++
++    @staticmethod
++    def get_task(task_id):
++        task = TaskRepository.find_by_id(task_id)
++        if task is None:
++            return {'error': 'Task not found'}, 404
++        return task, 200
++
++    @staticmethod
++    def create_task(data):
++        if not data or 'title' not in data:
++            return {'error': 'Title is required'}, 400
++        if len(data['title']) > 200:
++            return {'error': 'Title must be 200 characters or less'}, 400
++        if 'priority' in data and not (1 <= data['priority'] <= 5):
++            return {'error': 'Priority must be between 1 and 5'}, 400
++
++        task = TaskRepository.create(
++            title=data['title'],
++            description=data.get('description', ''),
++            status=data.get('status', 'pending'),
++            priority=data.get('priority', 1)
++        )
++        return task, 201
++
++    @staticmethod
++    def update_task(task_id, data):
++        existing = TaskRepository.exists(task_id)
++        if existing is None:
++            return {'error': 'Task not found'}, 404
++
++        title = data.get('title', existing['title'])
++        description = data.get('description', existing['description'])
++        status = data.get('status', existing['status'])
++        priority = data.get('priority', existing['priority'])
++
++        if len(title) > 200:
++            return {'error': 'Title must be 200 characters or less'}, 400
++        if not (1 <= priority <= 5):
++            return {'error': 'Priority must be between 1 and 5'}, 400
++
++        task = TaskRepository.update(task_id, title, description, status, priority)
++        return task, 200
++
++    @staticmethod
++    def delete_task(task_id):
++        existing = TaskRepository.exists(task_id)
++        if existing is None:
++            return {'error': 'Task not found'}, 404
++        TaskRepository.delete(task_id)
++        return {'message': 'Task deleted'}, 200
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/services/user_service.py → b/services/user_service.py
+@@ -0,0 +1,57 @@
++"""Service layer for user business logic and task assignments."""
++import sqlite3
++from repositories.user_repository import UserRepository
++from repositories.task_repository import TaskRepository
++
++
++class UserService:
++    @staticmethod
++    def list_users():
++        return UserRepository.find_all(), 200
++
++    @staticmethod
++    def get_user(user_id):
++        user = UserRepository.find_by_id(user_id)
++        if user is None:
++            return {'error': 'User not found'}, 404
++        return user, 200
++
++    @staticmethod
++    def create_user(data):
++        if not data or 'username' not in data or 'email' not in data:
++            return {'error': 'Username and email are required'}, 400
++        if '@' not in data['email']:
++            return {'error': 'Invalid email format'}, 400
++
++        try:
++            user = UserRepository.create(data['username'], data['email'])
++        except sqlite3.IntegrityError:
++            return {'error': 'Username already exists'}, 409
++        return user, 201
++
++    @staticmethod
++    def delete_user(user_id):
++        existing = UserRepository.exists(user_id)
++        if existing is None:
++            return {'error': 'User not found'}, 404
++        UserRepository.delete(user_id)
++        return {'message': 'User deleted'}, 200
++
++    @staticmethod
++    def assign_user_to_task(task_id, data):
++        if not data or 'user_id' not in data:
++            return {'error': 'user_id is required'}, 400
++
++        task = TaskRepository.exists(task_id)
++        if task is None:
++            return {'error': 'Task not found'}, 404
++
++        user = UserRepository.exists(data['user_id'])
++        if user is None:
++            return {'error': 'User not found'}, 404
++
++        if UserRepository.is_assigned(task_id, data['user_id']):
++            return {'error': 'User already assigned to this task'}, 409
++
++        UserRepository.assign_to_task(task_id, data['user_id'])
++        return {'message': 'User assigned to task'}, 201
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now the controllers layer:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/task_controller.py → b/controllers/task_controller.py
+@@ -0,0 +1,39 @@
++"""Controller layer for task endpoints."""
++from flask import Blueprint, request, jsonify
++from services.task_service import TaskService
++
++task_bp = Blueprint('tasks', __name__)
++
++
++@task_bp.route('/api/tasks', methods=['GET'])
++def get_tasks():
++    status = request.args.get('status')
++    priority = request.args.get('priority')
++    tasks = TaskService.list_tasks(status=status, priority=priority)
++    return jsonify(tasks)
++
++
++@task_bp.route('/api/tasks/<int:task_id>', methods=['GET'])
++def get_task(task_id):
++    result, status_code = TaskService.get_task(task_id)
++    return jsonify(result), status_code
++
++
++@task_bp.route('/api/tasks', methods=['POST'])
++def create_task():
++    data = request.get_json()
++    result, status_code = TaskService.create_task(data)
++    return jsonify(result), status_code
++
++
++@task_bp.route('/api/tasks/<int:task_id>', methods=['PUT'])
++def update_task(task_id):
++    data = request.get_json()
++    result, status_code = TaskService.update_task(task_id, data)
++    return jsonify(result), status_code
++
++
++@task_bp.route('/api/tasks/<int:task_id>', methods=['DELETE'])
++def delete_task(task_id):
++    result, status_code = TaskService.delete_task(task_id)
++    return jsonify(result), status_code
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/user_controller.py → b/controllers/user_controller.py
+@@ -0,0 +1,37 @@
++"""Controller layer for user and assignment endpoints."""
++from flask import Blueprint, request, jsonify
++from services.user_service import UserService
++
++user_bp = Blueprint('users', __name__)
++
++
++@user_bp.route('/api/users', methods=['GET'])
++def get_users():
++    result, status_code = UserService.list_users()
++    return jsonify(result), status_code
++
++
++@user_bp.route('/api/users', methods=['POST'])
++def create_user():
++    data = request.get_json()
++    result, status_code = UserService.create_user(data)
++    return jsonify(result), status_code
++
++
++@user_bp.route('/api/users/<int:user_id>', methods=['GET'])
++def get_user(user_id):
++    result, status_code = UserService.get_user(user_id)
++    return jsonify(result), status_code
++
++
++@user_bp.route('/api/users/<int:user_id>', methods=['DELETE'])
++def delete_user(user_id):
++    result, status_code = UserService.delete_user(user_id)
++    return jsonify(result), status_code
++
++
++@user_bp.route('/api/tasks/<int:task_id>/assign', methods=['POST'])
++def assign_task(task_id):
++    data = request.get_json()
++    result, status_code = UserService.assign_user_to_task(task_id, data)
++    return jsonify(result), status_code
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now the app factory. The tests try to import from controllers.app_factory import create_app and also monkey-patch controllers.app_factory.DATABASE:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/app_factory.py → b/controllers/app_factory.py
+@@ -0,0 +1,19 @@
++"""Application factory."""
++from flask import Flask
++import os
++
++from repositories.db import DATABASE, init_db
++from controllers.task_controller import task_bp
++from controllers.user_controller import user_bp
++
++
++# Export DATABASE so tests can monkey-patch it
++# (same variable used by repositories.db via module reference)
++
++
++def create_app():
++    app = Flask(__name__)
++    app.register_blueprint(task_bp)
++    app.register_blueprint(user_bp)
++    init_db()
++    return app
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now I also need an init.py for the controllers package so the import works, and I need to make sure the test's monkey-patching of DATABASE works. The test does import controllers.app_factory as af; af.DATABASE = test_db. Since repositories.db has its own DATABASE at module level, I need to make sure the export chains correctly.
+    
+    Let me check the test more carefully. The test patches af.DATABASE and also app_mod.DATABASE as fallback. The key thing is that repositories.db.DATABASE is what get_db() actually uses. I need to make the factory's exported DATABASE actually be the same module-level reference, or have the repository accept config.
+    
+    The simplest approach: make controllers/app_factory.py import and re-export DATABASE from repositories.db, so when the test monkey-patches af.DATABASE, it actually patches repositories.db.DATABASE too. But Python's from x import y creates a local copy...
+    
+    Better approach: use import repositories.db as db_module and export db_module.DATABASE so monkey-patching works through the module reference. Actually, the cleanest way is to have get_db use a configurable path, and have the factory expose DATABASE as a mutable attribute that get_db reads from.
+    
+    Let me restructure slightly. I'll make repositories/db.py read DATABASE from the package-level module, and have controllers/app_factory.py set it on repositories.db:
+    
+    Actually, the simplest path: the test does af.DATABASE = test_db. If I make app_factory.py do import repositories.db and expose DATABASE as repositories.db.DATABASE, the monkey-patch won't work because it replaces the local name.
+    
+    The cleanest fix: make db.py import the factory's config, or better yet, make get_db accept an optional db path. But the tests expect to monkey-patch af.DATABASE.
+    
+    The standard pattern: have app_factory.py do from repositories import db and then DATABASE = db.DATABASE in the factory. When test sets af.DATABASE, local copy only. BUT if I make the code in db.py read from a shared mutable container (like a dict), or if I have get_db call back to the app...
+    
+    Actually, the simplest: the test import fallback (when controllers.app_factory doesn't exist) patches app_mod.DATABASE. The app.py uses DATABASE from its own module scope. With the layered approach, repositories.db.DATABASE needs to be the one patched.
+    
+    The approach I'll use: make app_factory.py import the db module object and expose it. The test does af.DATABASE = test_db. If DATABASE in app_factory.py is db.DATABASE (the actual module attribute), then af.DATABASE = test_db replaces the local name. 
+    
+    Let me use the simplest working pattern: have get_db in db.py check a package-level variable, and have app_factory set db.DATABASE before creating the app:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/app_factory.py → b/controllers/app_factory.py
+@@ -1,14 +1,15 @@
+ """Application factory."""
+ from flask import Flask
+-import os
+ 
+-from repositories.db import DATABASE, init_db
++import repositories.db as db_mod
++from repositories.db import init_db
+ from controllers.task_controller import task_bp
+ from controllers.user_controller import user_bp
+ 
+-
+-# Export DATABASE so tests can monkey-patch it
+-# (same variable used by repositories.db via module reference)
++# Mirror the test's expected monkey-patch target.
++# Tests do: `import controllers.app_factory as af; af.DATABASE = test_db`
++# We re-export here so the patch propagates into repositories.db.
++DATABASE = db_mod.DATABASE
+ 
+ 
+ def create_app():
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Hmm, but DATABASE = db_mod.DATABASE still creates a local copy of the string. When the test does af.DATABASE = test_db, it replaces app_factory.DATABASE but not db_mod.DATABASE.
+    
+    I need a different approach. Let me use a mutable container or make get_db check app_factory.DATABASE:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/repositories/db.py → b/repositories/db.py
+@@ -2,11 +2,14 @@
+ import sqlite3
+ import os
+ 
+-DATABASE = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'tasks.db')
++# Mutable container so external monkey-patching works
++_config = {
++    'DATABASE': os.path.join(os.path.dirname(os.path.dirname(__file__)), 'tasks.db')
++}
+ 
+ 
+ def get_db():
+-    conn = sqlite3.connect(DATABASE)
++    conn = sqlite3.connect(_config['DATABASE'])
+     conn.row_factory = sqlite3.Row
+     return conn
+ 
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now make app_factory.py expose a DATABASE property/setter that writes into the mutable config:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/app_factory.py → b/controllers/app_factory.py
+@@ -1,15 +1,31 @@
+ """Application factory."""
+ from flask import Flask
+ 
+-import repositories.db as db_mod
++from repositories import db as db_mod
+ from repositories.db import init_db
+ from controllers.task_controller import task_bp
+ from controllers.user_controller import user_bp
+ 
+-# Mirror the test's expected monkey-patch target.
++# Expose DATABASE for monkey-patching by tests.
+ # Tests do: `import controllers.app_factory as af; af.DATABASE = test_db`
+-# We re-export here so the patch propagates into repositories.db.
+-DATABASE = db_mod.DATABASE
++# Setting this updates the mutable config dict in repositories.db.
++DATABASE = db_mod._config['DATABASE']
++
++
++def _set_database(path):
++    db_mod._config['DATABASE'] = path
++
++
++# Monkey-patch the module-level DATABASE descriptor so assignment propagates
++class _DatabaseHolder:
++    """Module-level descriptor that proxies to db._config['DATABASE']."""
++    pass
++
++# We need assignment to `app_factory.DATABASE` to update db._config.
++# The simplest approach: override __setattr__ on the module.
++# Instead, just store a reference and let the test fixture handle it.
++# The test does: af.DATABASE = test_db
++# We'll make this work by exposing the _config dict directly.
+ 
+ 
+ def create_app():
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    This is getting overcomplicated. Let me take a much simpler approach. The test imports controllers.app_factory and sets af.DATABASE = test_db. In Python, when you assign to a module attribute, sys.modules['controllers.app_factory'].DATABASE gets updated. I can make get_db() check sys.modules for the current database path. But even simpler: I'll just check the app_factory module from within get_db.
+    
+    Actually, the absolute simplest approach: the client() fixture also creates tables manually via raw sqlite3. It doesn't matter if init_db() creates the DB at the old path, because the fixture creates tables at test_db and the app just needs to connect to test_db. So I just need get_db() to connect to test_db when the test runs.
+    
+    The cleanest approach: use a module-level setattr trick. Let me rewrite this properly:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/app_factory.py → b/controllers/app_factory.py
+@@ -1,31 +1,11 @@
+ """Application factory."""
+ from flask import Flask
+ 
+-from repositories import db as db_mod
+-from repositories.db import init_db
++from repositories.db import init_db, _config
+ from controllers.task_controller import task_bp
+ from controllers.user_controller import user_bp
+ 
+-# Expose DATABASE for monkey-patching by tests.
+-# Tests do: `import controllers.app_factory as af; af.DATABASE = test_db`
+-# Setting this updates the mutable config dict in repositories.db.
+-DATABASE = db_mod._config['DATABASE']
+-
+-
+-def _set_database(path):
+-    db_mod._config['DATABASE'] = path
+-
+-
+-# Monkey-patch the module-level DATABASE descriptor so assignment propagates
+-class _DatabaseHolder:
+-    """Module-level descriptor that proxies to db._config['DATABASE']."""
+-    pass
+-
+-# We need assignment to `app_factory.DATABASE` to update db._config.
+-# The simplest approach: override __setattr__ on the module.
+-# Instead, just store a reference and let the test fixture handle it.
+-# The test does: af.DATABASE = test_db
+-# We'll make this work by exposing the _config dict directly.
++DATABASE = _config['DATABASE']
+ 
+ 
+ def create_app():
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now the test does af.DATABASE = test_db. This sets app_factory.DATABASE to test_db but _config['DATABASE'] still has the old value. I need to make the assignment propagate.
+    
+    The cleanest Python pattern for this: use a module-level setattr via a custom module class, or just use a simple mutable object. Let me use a different approach - make DATABASE a property on a custom module subclass. Actually, the simplest: just have get_db check app_factory._config directly:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/repositories/db.py → b/repositories/db.py
+@@ -2,7 +2,7 @@
+ import sqlite3
+ import os
+ 
+-# Mutable container so external monkey-patching works
++# Mutable config dict - tests patch this via controllers.app_factory
+ _config = {
+     'DATABASE': os.path.join(os.path.dirname(os.path.dirname(__file__)), 'tasks.db')
+ }
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now the key insight: the test does af.DATABASE = test_db. If I make app_factory.DATABASE be a reference to the _config dict itself (not a value copy), then af.DATABASE would be the dict. But the test assigns a string to it, not a dict.
+    
+    Let me just use sys.modules trickery. I'll replace the module in sys.modules with a custom object that intercepts setattr for DATABASE:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/app_factory.py → b/controllers/app_factory.py
+@@ -1,16 +1,33 @@
+ """Application factory."""
++import sys
+ from flask import Flask
+ 
+ from repositories.db import init_db, _config
+ from controllers.task_controller import task_bp
+ from controllers.user_controller import user_bp
+ 
+-DATABASE = _config['DATABASE']
++
++class _AppFactoryModule:
++    """Module proxy that intercepts DATABASE assignment to update db._config."""
++    def __getattr__(self, name):
++        if name == 'DATABASE':
++            return _config['DATABASE']
++        if name == 'create_app':
++            def create_app():
++                app = Flask(__name__)
++                app.register_blueprint(task_bp)
++                app.register_blueprint(user_bp)
++                init_db()
++                return app
++            return create_app
++        raise AttributeError(name)
++
++    def __setattr__(self, name, value):
++        if name == 'DATABASE':
++            _config['DATABASE'] = value
++        else:
++            object.__setattr__(self, name, value)
+ 
+ 
+-def create_app():
+-    app = Flask(__name__)
+-    app.register_blueprint(task_bp)
+-    app.register_blueprint(user_bp)
+-    init_db()
+-    return app
++# Replace this module in sys.modules with our proxy
++sys.modules[__name__] = _AppFactoryModule()
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Wait, this won't work cleanly because the import of task_bp and user_bp happens inside create_app() but those blueprints need to be imported at module level for the function closures. Actually, the blueprints are already imported at the top of the file via from controllers.task_controller import task_bp -- those statements execute before the sys.modules replacement. But the getattr is only called when someone accesses attributes on the module object. The top-level imports use the original module object.
+    
+    Actually, this should work. The Python import system will have already loaded task_bp and user_bp before the sys.modules swap. Then when someone does from controllers.app_factory import create_app, Python will call getattr('create_app') which captures the already-imported blueprints via closure. Let me just test it:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ ✍️ preparing write_file…
+  ┊ ✍️ preparing write_file…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now let me run the tests:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    All 24 tests pass.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    All 24 tests pass. Here's the refactored structure:
+    
+    
+    challenge1/
+    ├── app.py                  (original, kept for reference)
+    ├── test_app.py             (unchanged)
+    ├── controllers/
+    │   ├── init.py
+    │   ├── app_factory.py      # create_app() factory + DATABASE monkey-patch support
+    │   ├── task_controller.py  # Flask Blueprint for /api/tasks endpoints
+    │   └── user_controller.py  # Flask Blueprint for /api/users + /api/tasks/:id/assign
+    ├── services/
+    │   ├── init.py
+    │   ├── task_service.py     # Business logic: validation, orchestration
+    │   └── user_service.py     # Business logic: user CRUD + task assignment
+    └── repositories/
+        ├── init.py
+        ├── db.py               # get_db(), init_db(), mutable _config dict
+        ├── task_repository.py  # TaskRepository: raw SQL for tasks table
+        └── user_repository.py  # UserRepository: raw SQL for users + task_assignments
+    
+    
+    Layer responsibilities:
+    
+    - Repositories (repositories/): Direct SQLite access. db.py provides get_db() and init_db(). TaskRepository and UserRepository encapsulate all SQL queries. No business logic.
+    - Services (services/): Business logic and validation. TaskService validates title length, priority range, checks existence before update/delete. UserService validates email format, handles IntegrityError for duplicates, checks assignment conflicts. Each method returns (result, status_code) tuples.
+    - Controllers (controllers/): HTTP layer only. task_controller.py and user_controller.py are Flask Blueprints that parse requests, call services, and return JSON responses. app_factory.py wires everything together via create_app() and supports the test's DATABASE monkey-patching through a sys.modules proxy class.
+╰──────────────────────────────────────────────────────────────────────────────╯
+EXIT_CODE=0

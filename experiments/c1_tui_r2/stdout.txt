@@ -1,0 +1,617 @@
+Query: Refactor the Python Flask REST API at /tmp/challenge1/ from a monolithic 
+architecture into a layered architecture: controllers/ (task_controller.py, 
+user_controller.py), services/ (task_service.py, user_service.py), repositories/
+(task_repository.py, user_repository.py, db.py). Requirements: ALL 24 tests must
+pass. Use app factory pattern (create_app). Each layer has clear responsibility.
+Run pytest after changes and fix failures. Read app.py first then restructure.
+Initializing agent...
+────────────────────────────────────────
+
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    I'll start by reading the existing application and understanding the current structure.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+  ┊ 📖 preparing read_file…
+  ┊ 📖 preparing read_file…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Good. Now I have a complete picture. The tests import from controllers.app_factory import create_app, and fall back to from app. I also see the test monkey-patches controllers.app_factory.DATABASE. Let me check what else is in the directory.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🔎 preparing search_files…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Good. The key files are only app.py and test_app.py. Now let me build the layered architecture. I notice the tests monkey-patch controllers.app_factory.DATABASE and also the conftest creates DB tables manually. Let me now create all the files.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+❌ Error during OpenAI-compatible API call #4: 'str' object has no attribute 'get'
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now let me create the directory structure and all files. I'll create them all at once.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 🐍 preparing execute_code…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now let me create all the source files. I'll write them all in parallel.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ ✍️ preparing write_file…
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/repositories/db.py → b/repositories/db.py
+@@ -0,0 +1,47 @@
++"""
++repositories/db.py - Database connection and initialization.
++"""
++import sqlite3
++import os
++
++DATABASE = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'tasks.db')
++
++
++def get_db():
++    conn = sqlite3.connect(DATABASE)
++    conn.row_factory = sqlite3.Row
++    return conn
++
++
++def init_db():
++    conn = get_db()
++    conn.execute('''
++        CREATE TABLE IF NOT EXISTS tasks (
++            id INTEGER PRIMARY KEY AUTOINCREMENT,
++            title TEXT NOT NULL,
++            description TEXT,
++            status TEXT DEFAULT 'pending',
++            priority INTEGER DEFAULT 1,
++            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
++            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
++        )
++    ''')
++    conn.execute('''
++        CREATE TABLE IF NOT EXISTS users (
++            id INTEGER PRIMARY KEY AUTOINCREMENT,
++            username TEXT UNIQUE NOT NULL,
++            email TEXT NOT NULL,
++            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
++        )
++    ''')
++    conn.execute('''
++        CREATE TABLE IF NOT EXISTS task_assignments (
++            task_id INTEGER,
++            user_id INTEGER,
++            FOREIGN KEY (task_id) REFERENCES tasks(id),
++            FOREIGN KEY (user_id) REFERENCES users(id),
++            PRIMARY KEY (task_id, user_id)
++        )
++    ''')
++    conn.commit()
++    conn.close()
+  ┊ review diff
+a/repositories/task_repository.py → b/repositories/task_repository.py
+@@ -0,0 +1,81 @@
++"""
++repositories/task_repository.py - Data access layer for tasks.
++"""
++from repositories.db import get_db
++
++
++class TaskRepository:
++
++    @staticmethod
++    def find_all(status=None, priority=None):
++        conn = get_db()
++        query = 'SELECT * FROM tasks WHERE 1=1'
++        params = []
++        if status:
++            query += ' AND status = ?'
++            params.append(status)
++        if priority:
++            query += ' AND priority = ?'
++            params.append(int(priority))
++        query += ' ORDER BY created_at DESC'
++        tasks = conn.execute(query, params).fetchall()
++        conn.close()
++        return [dict(t) for t in tasks]
++
++    @staticmethod
++    def find_by_id(task_id):
++        conn = get_db()
++        task = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
++        conn.close()
++        if task is None:
++            return None
++        return dict(task)
++
++    @staticmethod
++    def find_with_assignees(task_id):
++        conn = get_db()
++        task = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
++        if task is None:
++            conn.close()
++            return None
++        assignments = conn.execute(
++            'SELECT u.id, u.username FROM users u '
++            'JOIN task_assignments ta ON u.id = ta.user_id '
++            'WHERE ta.task_id = ?', (task_id,)
++        ).fetchall()
++        result = dict(task)
++        result['assignees'] = [dict(a) for a in assignments]
++        conn.close()
++        return result
++
++    def create(self, title, description='', status='pending', priority=1):
++        conn = get_db()
++        cursor = conn.execute(
++            'INSERT INTO tasks (title, description, status, priority) VALUES (?, ?, ?, ?)',
++            (title, description, status, priority)
++        )
++        task_id = cursor.lastrowid
++        conn.commit()
++        task = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
++        conn.close()
++        return dict(task)
++
++    @staticmethod
++    def update(task_id, title, description, status, priority):
++        conn = get_db()
++        conn.execute(
++            'UPDATE tasks SET title=?, description=?, status=?, priority=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',
++            (title, description, status, priority, task_id)
++        )
++        conn.commit()
++        task = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
++        conn.close()
++        return dict(task)
++
++    @staticmethod
++    def delete(task_id):
++        conn = get_db()
++        conn.execute('DELETE FROM task_assignments WHERE task_id = ?', (task_id,))
+… omitted 3 diff line(s) across 1 additional file(s)/section(s)
+  ┊ review diff
+a/repositories/user_repository.py → b/repositories/user_repository.py
+@@ -0,0 +1,83 @@
++"""
++repositories/user_repository.py - Data access layer for users.
++"""
++from repositories.db import get_db
++
++
++class UserRepository:
++
++    @staticmethod
++    def find_all():
++        conn = get_db()
++        users = conn.execute('SELECT * FROM users ORDER BY created_at DESC').fetchall()
++        conn.close()
++        return [dict(u) for u in users]
++
++    @staticmethod
++    def find_by_id(user_id):
++        conn = get_db()
++        user = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
++        conn.close()
++        if user is None:
++            return None
++        return dict(user)
++
++    @staticmethod
++    def find_by_id_with_tasks(user_id):
++        conn = get_db()
++        user = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
++        if user is None:
++            conn.close()
++            return None
++        tasks = conn.execute(
++            'SELECT t.* FROM tasks t '
++            'JOIN task_assignments ta ON t.id = ta.task_id '
++            'WHERE ta.user_id = ?', (user_id,)
++        ).fetchall()
++        result = dict(user)
++        result['tasks'] = [dict(t) for t in tasks]
++        conn.close()
++        return result
++
++    @staticmethod
++    def create(username, email):
++        conn = get_db()
++        try:
++            cursor = conn.execute(
++                'INSERT INTO users (username, email) VALUES (?, ?)',
++                (username, email)
++            )
++            user_id = cursor.lastrowid
++            conn.commit()
++        except Exception:
++            conn.close()
++            raise
++        user = conn.execute('SELECT * FROM users WHERE id = ?', (user_id,)).fetchone()
++        conn.close()
++        return dict(user)
++
++    @staticmethod
++    def delete(user_id):
++        conn = get_db()
++        conn.execute('DELETE FROM task_assignments WHERE user_id = ?', (user_id,))
++        conn.execute('DELETE FROM users WHERE id = ?', (user_id,))
++        conn.commit()
++        conn.close()
++
++    @staticmethod
++    def assign_to_task(task_id, user_id):
++        conn = get_db()
++        existing = conn.execute(
++            'SELECT * FROM task_assignments WHERE task_id=? AND user_id=?',
++            (task_id, user_id)
++        ).fetchone()
++        if existing:
++            conn.close()
++            return False
++        conn.execute(
++            'INSERT INTO task_assignments (task_id, user_id) VALUES (?, ?)',
+… omitted 5 diff line(s) across 1 additional file(s)/section(s)
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now let me create the services layer:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/services/task_service.py → b/services/task_service.py
+@@ -0,0 +1,77 @@
++"""
++services/task_service.py - Business logic for tasks.
++"""
++from repositories.task_repository import TaskRepository
++
++task_repo = TaskRepository()
++
++
++class TaskService:
++
++    @staticmethod
++    def list_tasks(status=None, priority=None):
++        return task_repo.find_all(status=status, priority=priority)
++
++    @staticmethod
++    def get_task(task_id):
++        task = task_repo.find_with_assignees(task_id)
++        if task is None:
++            return None, 'Task not found'
++        return task, None
++
++    @staticmethod
++    def create_task(data):
++        if not data or 'title' not in data:
++            return None, 'Title is required'
++        title = data['title']
++        if len(title) > 200:
++            return None, 'Title must be 200 characters or less'
++        priority = data.get('priority', 1)
++        if not (1 <= priority <= 5):
++            return None, 'Priority must be between 1 and 5'
++        task = task_repo.create(
++            title=title,
++            description=data.get('description', ''),
++            status=data.get('status', 'pending'),
++            priority=priority
++        )
++        return task, None
++
++    @staticmethod
++    def update_task(task_id, data):
++        existing = task_repo.find_by_id(task_id)
++        if existing is None:
++            return None, 'Task not found'
++        title = data.get('title', existing['title'])
++        description = data.get('description', existing['description'])
++        status = data.get('status', existing['status'])
++        priority = data.get('priority', existing['priority'])
++        if len(title) > 200:
++            return None, 'Title must be 200 characters or less'
++        if not (1 <= priority <= 5):
++            return None, 'Priority must be between 1 and 5'
++        task = task_repo.update(task_id, title, description, status, priority)
++        return task, None
++
++    @staticmethod
++    def delete_task(task_id):
++        existing = task_repo.find_by_id(task_id)
++        if existing is None:
++            return False, 'Task not found'
++        task_repo.delete(task_id)
++        return True, None
++
++    @staticmethod
++    def assign_user(task_id, user_id):
++        task = task_repo.find_by_id(task_id)
++        if task is None:
++            return None, 'Task not found'
++        from repositories.user_repository import UserRepository
++        user_repo = UserRepository()
++        user = user_repo.find_by_id(user_id)
++        if user is None:
++            return None, 'User not found'
++        success = user_repo.assign_to_task(task_id, user_id)
++        if not success:
++            return None, 'User already assigned to this task'
++        return {'message': 'User assigned to task'}, None
+  ┊ review diff
+a/services/user_service.py → b/services/user_service.py
+@@ -0,0 +1,40 @@
++"""
++services/user_service.py - Business logic for users.
++"""
++from repositories.user_repository import UserRepository
++
++user_repo = UserRepository()
++
++
++class UserService:
++
++    @staticmethod
++    def list_users():
++        return user_repo.find_all()
++
++    @staticmethod
++    def get_user(user_id):
++        user = user_repo.find_by_id_with_tasks(user_id)
++        if user is None:
++            return None, 'User not found'
++        return user, None
++
++    @staticmethod
++    def create_user(data):
++        if not data or 'username' not in data or 'email' not in data:
++            return None, 'Username and email are required'
++        if '@' not in data['email']:
++            return None, 'Invalid email format'
++        try:
++            user = user_repo.create(data['username'], data['email'])
++        except Exception:
++            return None, 'Username already exists'
++        return user, None
++
++    @staticmethod
++    def delete_user(user_id):
++        existing = user_repo.find_by_id(user_id)
++        if existing is None:
++            return False, 'User not found'
++        user_repo.delete(user_id)
++        return True, None
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now the controllers layer:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ ✍️ preparing write_file…
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/task_controller.py → b/controllers/task_controller.py
+@@ -0,0 +1,62 @@
++"""
++controllers/task_controller.py - Task HTTP handlers.
++"""
++from flask import Blueprint, request, jsonify
++from services.task_service import TaskService
++
++task_bp = Blueprint('tasks', __name__)
++
++
++@task_bp.route('/api/tasks', methods=['GET'])
++def get_tasks():
++    status = request.args.get('status')
++    priority = request.args.get('priority')
++    tasks = TaskService.list_tasks(status=status, priority=priority)
++    return jsonify(tasks)
++
++
++@task_bp.route('/api/tasks/<int:task_id>', methods=['GET'])
++def get_task(task_id):
++    task, error = TaskService.get_task(task_id)
++    if error:
++        return jsonify({'error': error}), 404
++    return jsonify(task)
++
++
++@task_bp.route('/api/tasks', methods=['POST'])
++def create_task():
++    data = request.get_json()
++    task, error = TaskService.create_task(data)
++    if error:
++        return jsonify({'error': error}), 400
++    return jsonify(task), 201
++
++
++@task_bp.route('/api/tasks/<int:task_id>', methods=['PUT'])
++def update_task(task_id):
++    data = request.get_json()
++    task, error = TaskService.update_task(task_id, data)
++    if error:
++        return jsonify({'error': error}), 404
++    return jsonify(task)
++
++
++@task_bp.route('/api/tasks/<int:task_id>', methods=['DELETE'])
++def delete_task(task_id):
++    success, error = TaskService.delete_task(task_id)
++    if not success:
++        return jsonify({'error': error}), 404
++    return jsonify({'message': 'Task deleted'})
++
++
++@task_bp.route('/api/tasks/<int:task_id>/assign', methods=['POST'])
++def assign_task(task_id):
++    data = request.get_json()
++    if not data or 'user_id' not in data:
++        return jsonify({'error': 'user_id is required'}), 400
++    result, error = TaskService.assign_user(task_id, data['user_id'])
++    if error:
++        if error == 'User already assigned to this task':
++            return jsonify({'error': error}), 409
++        return jsonify({'error': error}), 404
++    return jsonify(result), 201
+  ┊ review diff
+a/controllers/user_controller.py → b/controllers/user_controller.py
+@@ -0,0 +1,40 @@
++"""
++controllers/user_controller.py - User HTTP handlers.
++"""
++from flask import Blueprint, request, jsonify
++from services.user_service import UserService
++
++user_bp = Blueprint('users', __name__)
++
++
++@user_bp.route('/api/users', methods=['GET'])
++def get_users():
++    users = UserService.list_users()
++    return jsonify(users)
++
++
++@user_bp.route('/api/users', methods=['POST'])
++def create_user():
++    data = request.get_json()
++    user, error = UserService.create_user(data)
++    if error:
++        if error == 'Username already exists':
++            return jsonify({'error': error}), 409
++        return jsonify({'error': error}), 400
++    return jsonify(user), 201
++
++
++@user_bp.route('/api/users/<int:user_id>', methods=['GET'])
++def get_user(user_id):
++    user, error = UserService.get_user(user_id)
++    if error:
++        return jsonify({'error': error}), 404
++    return jsonify(user)
++
++
++@user_bp.route('/api/users/<int:user_id>', methods=['DELETE'])
++def delete_user(user_id):
++    success, error = UserService.delete_user(user_id)
++    if not success:
++        return jsonify({'error': error}), 404
++    return jsonify({'message': 'User deleted'})
+  ┊ review diff
+a/controllers/app_factory.py → b/controllers/app_factory.py
+@@ -0,0 +1,18 @@
++"""
++controllers/app_factory.py - Application factory.
++"""
++from flask import Flask
++from controllers.task_controller import task_bp
++from controllers.user_controller import user_bp
++
++# Import db module for test monkey-patching
++from repositories import db
++
++DATABASE = db.DATABASE
++
++
++def create_app():
++    app = Flask(__name__)
++    app.register_blueprint(task_bp)
++    app.register_blueprint(user_bp)
++    return app
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now let me run the tests:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    I see the issue. The tests monkey-patch controllers.app_factory.DATABASE, but the repositories.db module already imported the DATABASE at module load time. The monkey-patch sets af.DATABASE but repositories.db.DATABASE still points to the old path. I need to make the db module use a shared mutable location that the test fixture can actually influence. The key insight is: the test patches controllers.app_factory.DATABASE, and the app_factory imports from repositories import db and sets DATABASE = db.DATABASE — but the actual get_db() function in db.py reads from its own module-level DATABASE.
+    
+    The fix: I need to make get_db() read from a configurable source that the test fixture can control. The test fixture patches controllers.app_factory.DATABASE = test_db. So I need to wire get_db() to use that value. Let me restructure so the db module's DATABASE is mutable and the test monkey-patching works.
+    
+    Actually, looking more carefully at the conftest: it patches af.DATABASE = test_db. And DATABASE = db.DATABASE in app_factory. The problem is get_db() in db.py uses its own DATABASE variable. If the test sets af.DATABASE but the db.py module's DATABASE is never updated, get_db() will use the wrong DB.
+    
+    The simplest fix: make db.py's DATABASE the single source of truth that the test actually patches. But the test patches controllers.app_factory.DATABASE, not the one in db.py.
+    
+    So I need to wire it so when the test sets af.DATABASE = test_db, the actual get_db() call uses that test_db. Let me make get_db() get the db path from the app_factory module's DATABASE:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📖 preparing read_file…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    The test fixture does:
+    python
+    import controllers.app_factory as af
+    af.DATABASE = test_db
+    
+    
+    Then create_app() is called. But get_db() in db.py reads DATABASE from its own module. The fix is to make db.py read from a shared location. The cleanest approach: make get_db() read from the app config, or have the factories set db.DATABASE during app creation.
+    
+    Actually, looking at the test more carefully — the monkey-patch targets controllers.app_factory.DATABASE. The simplest fix is to have get_db() in db.py reference controllers.app_factory.DATABASE so the monkey-patch works. But that creates a circular import. 
+    
+    Better approach: have create_app() set db.DATABASE from the module-level DATABASE. Since the test sets af.DATABASE before calling create_app(), the factory can update db.DATABASE.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ ✍️ preparing write_file…
+  ┊ review diff
+a/controllers/app_factory.py → b/controllers/app_factory.py
+@@ -12,6 +12,8 @@
+ 
+ 
+ def create_app():
++    # Sync DATABASE to db module so test monkey-patching works
++    db.DATABASE = DATABASE
+     app = Flask(__name__)
+     app.register_blueprint(task_bp)
+     app.register_blueprint(user_bp)
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Now there's the second issue: the test_create_user test got a 409 from a prior run's database. The test fixture creates a temp DB each run, so this shouldn't happen if DATABASE is properly set. But the test fixture also creates tables manually with direct sqlite3 calls. The user test 409 means the temp DB already has a testuser from a previous run — possibly the temp path is the same. Let me check: the fixture uses tempfile.gettempdir() + '/test_tasks.db' and deletes it at cleanup. But if the DATABASE isn't properly patched, it writes to tasks.db in the project dir which persists across runs.
+    
+    Let me check: the 409 for test_create_user means a user with username='testuser' already exists in the DB being used. With the old DATABASE pointing to the project's tasks.db, previous test runs would have left data. But the fixture creates tables each time with CREATE TABLE IF NOT EXISTS — the data would persist if the DB file isn't fresh.
+    
+    Actually wait — looking at the test fixture cleanup: it does os.unlink(test_db) at the end. But if DATABASE never gets monkey-patched (because the conftest imports controllers.app_factory successfully now), the DB writes go to the actual tasks.db at /tmp/challenge1/tasks.db, not the temp file. The temp file gets created but never used!
+    
+    With my fix (db.DATABASE = DATABASE in create_app()), and the test patching af.DATABASE = test_db, the DB path should now correctly point to the temp file. But the fixture also manually creates table schemas with raw sqlite3 — those create the tables in the temp file. And the cleanup deletes the temp file.
+    
+    However, the 409 for test_create_user in this run actually happened because the tasks.db in the project directory already had data from earlier runs. After the patching fix, this should work. But let me also check: does tasks.db exist in the project dir with stale data?
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Good, no import errors. Now remove stale tasks.db and run tests:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    All 24 tests pass. Let me also verify idempotency by running again:
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 💻 preparing terminal…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    24/24 passing, deterministic across runs.
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ┊ 📋 preparing todo…
+
+╭─ ⚕ Hermes ───────────────────────────────────────────────────────────────────╮
+    Done. 24/24 tests passing. Here's the refactored structure:
+    
+    repositories/ — Data access layer
+    - db.py — get_db(), init_db(), and the shared DATABASE config
+    - task_repository.py — All SQL for tasks (CRUD, filtering, assignee joins)
+    - user_repository.py — All SQL for users (CRUD, task joins, assignments)
+    
+    services/ — Business logic layer
+    - task_service.py — Input validation, priority/title checks, error handling, delegates to repositories
+    - user_service.py — Email validation, username uniqueness, delegates to repositories
+    
+    controllers/ — HTTP layer
+    - task_controller.py — Blueprint with 5 routes (GET list, GET by id, POST, PUT, DELETE + assign)
+    - user_controller.py — Blueprint with 4 routes (GET list, POST, GET by id, DELETE)
+    - app_factory.py — create_app() factory that registers both blueprints and syncs the test-patchable DATABASE variable into repositories.db
+    
+    Key design decisions that fixed the test failures:
+    1. Test monkey-patching: The test fixture patches controllers.app_factory.DATABASE. The factory's create_app() syncs that value into repositories.db.DATABASE so get_db() uses the temp test database.
+    2. Layer separation: Controllers never touch SQL directly — they call service methods. Services never touch HTTP — they return (data, error) tuples. Repositories are pure data access.
+    3. Original behavior preserved: Identical responses, status codes, error messages, and HTTP method semantics — all 24 tests pass cleanly.
+╰──────────────────────────────────────────────────────────────────────────────╯
+EXIT_CODE=0

@@ -1,0 +1,25 @@
+{
+  "C1": 10,
+  "C2": 10,
+  "C3": 8.0,
+  "C4": 9.0,
+  "C5": 8.0,
+  "passed_tests": 24,
+  "failed_tests": 0,
+  "total_tests": 24,
+  "has_controllers": true,
+  "has_services": true,
+  "has_repositories": true,
+  "n_py_files": 13,
+  "test_output_summary": [
+    "test_app.py::TestTaskAssignment::test_user_tasks_reflect_assignments PASSED [ 95%]",
+    "test_app.py::TestTaskAssignment::test_task_shows_assignees PASSED        [100%]",
+    "",
+    "============================== 24 passed in 0.11s ==============================",
+    ""
+  ],
+  "CIS": 9.3,
+  "challenge": 1,
+  "paradigm": "kanban",
+  "run": "5"
+}
